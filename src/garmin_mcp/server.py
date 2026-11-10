@@ -1,0 +1,25 @@
+"""Server entry point."""
+
+from mcp.server.mcpserver import MCPServer
+
+from .activities import tools as activity_tools
+from .shared.config import load_settings
+from .shared.db import init_db, make_engine
+
+INSTRUCTIONS = """You are connected to the athlete's Garmin running data and coaching memory.
+Run data is a local copy of Garmin: check `stale`/`last_synced_at` in responses and
+refresh when recent runs might be missing. Paces are min:sec per km."""
+
+
+def build_server() -> MCPServer:
+    settings = load_settings()
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    session_factory = init_db(make_engine(settings.database_url))
+
+    server = MCPServer(name="garmin-mcp", instructions=INSTRUCTIONS)
+    activity_tools.register(server, settings, session_factory)
+    return server
+
+
+def main() -> None:
+    build_server().run("stdio")

@@ -1,0 +1,100 @@
+"""MCP tools for completed runs."""
+
+from datetime import date, timedelta
+
+from mcp.server.mcpserver import MCPServer
+from sqlalchemy.orm import sessionmaker
+
+from ..shared.config import Settings
+from ..shared.garmin_client import get_garmin, save_tokens
+from ..shared.sync_state import freshness, last_synced
+from ..shared.tool_errors import expected_errors
+from ..shared.users import user_db
+from ..shared.weather import fetch_weather
+from . import service
+from .sync import DATA_TYPE, sync_activities as run_sync
+
+
+def register(server: MCPServer, settings: Settings, session_factory: sessionmaker) -> None:
+    def _sync(db) -> dict:
+        garmin = get_garmin(settings.garmin_tokenstore)
+        result = run_sync(db, garmin, fetch_weather, settings.initial_sync_days)
+        save_tokens(garmin, settings.garmin_tokenstore)
+        return result
+
+    @server.tool()
+    @expected_errors
+    def sync_activities() -> dict:
+        """Pull new runs from Garmin Connect into the local database.
+
+        Call this when the user may have run since the last sync (check
+        `last_synced_at` / `stale` returned by list_sessions), or when they say
+        they just finished a run. Returns the newly stored runs.
+        """
+        with user_db(session_factory) as db:
+            result = _sync(db)
+            return {
+                "new_sessions": [service.summarize(s) for s in result["new_sessions"]],
+                "last_synced_at": result["last_synced_at"].isoformat(),
+            }
+
+    @server.tool()
+    @expected_errors
+    def list_sessions(
+        start_date: str | None = None,
+        end_date: str | None = None,
+        activity_type: str | None = None,
+        refresh: bool = False,
+    ) -> dict:
+        """List completed runs as one-line summaries, newest first.
+
+        Args:
+            start_date: YYYY-MM-DD, inclusive. Defaults to 14 days ago.
+            end_date: YYYY-MM-DD, inclusive. Defaults to today.
+            activity_type: optional filter, e.g. "running" or "treadmill_running".
+            refresh: if true, sync from Garmin first. Use it when `stale` is true
+                or the user mentions a run that isn't listed.
+
+        Every response includes `last_synced_at` and `stale` so you can tell
+        whether recent runs might be missing. Use get_session for one run's detail.
+        """
+        end = date.fromisoformat(end_date) if end_date else date.today()
+        start = date.fromisoformat(start_date) if start_date else end - timedelta(days=14)
+        with user_db(session_factory) as db:
+            if refresh or last_synced(db, DATA_TYPE) is None:
+                _sync(db)
+            return {
+                **freshness(db, DATA_TYPE, settings.stale_after_minutes),
+                "range": [start.isoformat(), end.isoformat()],
+                "sessions": service.list_sessions(db, start, end, activity_type),
+            }
+
+    @server.tool()
+    @expected_errors
+    def get_session(session_id: int) -> dict:
+        """Full detail for one run: per-interval segments (grouped by workout step),
+        lap splits, HR, cadence, work/recovery summaries, HR drift, weather, and any
+        saved effort/evaluation. session_id comes from list_sessions.
+        """
+        with user_db(session_factory) as db:
+            s = service.get_session(db, session_id)
+            if s is None:
+                raise ValueError(f"No session with id {session_id}.")
+            return {**freshness(db, DATA_TYPE, settings.stale_after_minutes), "session": service.session_detail(s)}
+
+    @server.tool()
+    @expected_errors
+    def log_session_feedback(
+        session_id: int, effort: int | None = None, evaluation: str | None = None
+    ) -> dict:
+        """Save how a run felt and/or an evaluation of it. The only editable session fields.
+
+        Args:
+            session_id: from list_sessions.
+            effort: perceived effort 1-10 (as reported by the athlete).
+            evaluation: short written assessment, e.g. what went well, pacing
+                issues, whether the session achieved its purpose.
+        """
+        with user_db(session_factory) as db:
+            s = service.log_feedback(db, session_id, effort, evaluation)
+            return {"saved": True, "session": service.summarize(s), "evaluation": s.evaluation}

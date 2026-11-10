@@ -1,0 +1,30 @@
+[project]
+name = "garmin-mcp"
+version = "0.1.0"
+description = "MCP server that lets Claude coach running using Garmin Connect data"
+authors = [
+    { name = "JaidenDsouza" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "garminconnect[workout]>=0.3.20",
+    "httpx>=0.28.1",
+    "mcp>=2.3.0",
+    "sqlalchemy>=2.1.8",
+]
+
+[project.scripts]
+garmin-mcp = "garmin_mcp:main"
+garmin-mcp-login = "garmin_mcp.login:main"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["tests"]

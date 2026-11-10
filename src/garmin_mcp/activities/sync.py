@@ -1,0 +1,101 @@
+"""Incremental sync of runs from Garmin into the sessions table."""
+
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from sqlalchemy import select
+
+from ..shared.db import Session
+from ..shared.scoped import UserScopedDB
+from ..shared.sync_state import mark_synced
+from .metrics import clean_raw_laps, compute_metrics
+
+DATA_TYPE = "activities"
+PAGE_SIZE = 20
+MAX_ACTIVITIES_PER_SYNC = 200
+
+
+def _utc(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _parse_gmt(value: str) -> datetime:
+    return datetime.strptime(value, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+
+
+def _newest_stored(db: UserScopedDB) -> datetime | None:
+    row = db.first(db.select(Session).order_by(Session.start_time_gmt.desc()).limit(1))
+    return _utc(row.start_time_gmt) if row else None
+
+
+def _already_stored(db: UserScopedDB, garmin_id: int) -> bool:
+    return db.first(db.select(Session, Session.garmin_activity_id == garmin_id)) is not None
+
+
+def _new_activities(garmin: Any, db: UserScopedDB, cutoff: datetime) -> list[dict]:
+    """Page back through Garmin (newest first) until reaching already-stored runs."""
+    found: list[dict] = []
+    start = 0
+    while start < MAX_ACTIVITIES_PER_SYNC:
+        page = garmin.get_activities(start, PAGE_SIZE, activitytype="running") or []
+        for act in page:
+            if _parse_gmt(act["startTimeGMT"]) <= cutoff:
+                return found
+            if not _already_stored(db, act["activityId"]):
+                found.append(act)
+        if len(page) < PAGE_SIZE:
+            break
+        start += PAGE_SIZE
+    return found
+
+
+def _to_session(act: dict, raw_laps: list[dict], weather: dict | None) -> Session:
+    speed = act.get("averageSpeed")
+    return Session(
+        garmin_activity_id=act["activityId"],
+        name=act.get("activityName"),
+        activity_type=act["activityType"]["typeKey"],
+        start_time_local=datetime.strptime(act["startTimeLocal"], "%Y-%m-%d %H:%M:%S"),
+        start_time_gmt=_parse_gmt(act["startTimeGMT"]),
+        distance_m=act.get("distance") or 0.0,
+        duration_s=act.get("duration") or 0.0,
+        avg_pace_s_per_km=1000 / speed if speed else None,
+        avg_hr=act.get("averageHR"),
+        max_hr=act.get("maxHR"),
+        avg_cadence=act.get("averageRunningCadenceInStepsPerMinute"),
+        elevation_gain_m=act.get("elevationGain"),
+        start_lat=act.get("startLatitude"),
+        start_lon=act.get("startLongitude"),
+        laps=clean_raw_laps(raw_laps),
+        metrics=compute_metrics(raw_laps),
+        weather=weather,
+    )
+
+
+def sync_activities(
+    db: UserScopedDB,
+    garmin: Any,
+    weather_fn: Callable[..., dict | None],
+    initial_sync_days: int,
+    now: datetime | None = None,
+) -> dict:
+    now = now or datetime.now(timezone.utc)
+    cutoff = _newest_stored(db) or (now - timedelta(days=initial_sync_days))
+    new = _new_activities(garmin, db, cutoff)
+
+    stored: list[Session] = []
+    for act in reversed(new):
+        raw_laps = (garmin.get_activity_splits(str(act["activityId"])) or {}).get("lapDTOs", [])
+        weather = None
+        if act.get("startLatitude") is not None and act.get("startLongitude") is not None:
+            weather = weather_fn(
+                act["startLatitude"], act["startLongitude"], _parse_gmt(act["startTimeGMT"]), act.get("duration") or 0
+            )
+        session = _to_session(act, raw_laps, weather)
+        db.add(session)
+        stored.append(session)
+
+    synced_at = mark_synced(db, DATA_TYPE, now)
+    db.commit()
+    return {"new_sessions": stored, "last_synced_at": synced_at}
