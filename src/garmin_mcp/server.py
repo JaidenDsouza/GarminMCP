@@ -8,7 +8,9 @@ from .shared.db import init_db, make_engine
 
 INSTRUCTIONS = """You are connected to the athlete's Garmin running data and coaching memory.
 Run data is a local copy of Garmin: check `stale`/`last_synced_at` in responses and
-refresh when recent runs might be missing. Paces are min:sec per km."""
+refresh when recent runs might be missing. Paces are min:sec per km.
+To look at a specific run: call list_sessions for the dates, then get_session
+with its session_id."""
 
 
 def build_server() -> MCPServer:

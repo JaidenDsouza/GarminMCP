@@ -1,8 +1,10 @@
 """MCP tools for completed runs."""
 
 from datetime import date, timedelta
+from typing import Annotated
 
 from mcp.server.mcpserver import MCPServer
+from pydantic import Field
 from sqlalchemy.orm import sessionmaker
 
 from ..shared.config import Settings
@@ -12,6 +14,14 @@ from ..shared.tool_errors import expected_errors
 from ..shared.users import user_db
 from ..shared.weather import fetch_weather
 from . import service
+
+SessionId = Annotated[
+    int,
+    Field(
+        description="The session_id from list_sessions. To find a run by date, "
+        "call list_sessions for that date range first."
+    ),
+]
 from .sync import DATA_TYPE, sync_activities as run_sync
 
 
@@ -55,8 +65,9 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
             refresh: if true, sync from Garmin first. Use it when `stale` is true
                 or the user mentions a run that isn't listed.
 
-        Every response includes `last_synced_at` and `stale` so you can tell
-        whether recent runs might be missing. Use get_session for one run's detail.
+        Every response includes `today`, `last_synced_at` and `stale`, so you can
+        resolve relative dates and tell whether recent runs might be missing.
+        Use get_session with a session_id from here for one run's detail.
         """
         end = date.fromisoformat(end_date) if end_date else date.today()
         start = date.fromisoformat(start_date) if start_date else end - timedelta(days=14)
@@ -65,16 +76,17 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
                 _sync(db)
             return {
                 **freshness(db, DATA_TYPE, settings.stale_after_minutes),
+                "today": date.today().strftime("%Y-%m-%d %a"),
                 "range": [start.isoformat(), end.isoformat()],
                 "sessions": service.list_sessions(db, start, end, activity_type),
             }
 
     @server.tool()
     @expected_errors
-    def get_session(session_id: int) -> dict:
+    def get_session(session_id: SessionId) -> dict:
         """Full detail for one run: per-interval segments (grouped by workout step),
         lap splits, HR, cadence, work/recovery summaries, HR drift, weather, and any
-        saved effort/evaluation. session_id comes from list_sessions.
+        saved effort/evaluation.
         """
         with user_db(session_factory) as db:
             s = service.get_session(db, session_id)
@@ -85,12 +97,11 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
     @server.tool()
     @expected_errors
     def log_session_feedback(
-        session_id: int, effort: int | None = None, evaluation: str | None = None
+        session_id: SessionId, effort: int | None = None, evaluation: str | None = None
     ) -> dict:
         """Save how a run felt and/or an evaluation of it. The only editable session fields.
 
         Args:
-            session_id: from list_sessions.
             effort: perceived effort 1-10 (as reported by the athlete).
             evaluation: short written assessment, e.g. what went well, pacing
                 issues, whether the session achieved its purpose.
