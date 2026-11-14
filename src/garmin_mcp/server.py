@@ -1,8 +1,11 @@
 """Server entry point."""
 
+import logging
+
 from mcp.server.mcpserver import MCPServer
 
 from .activities import tools as activity_tools
+from .shared.call_log import log_tool_calls
 from .shared.config import load_settings
 from .shared.db import init_db, make_engine
 
@@ -18,10 +21,11 @@ def build_server() -> MCPServer:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     session_factory = init_db(make_engine(settings.database_url))
 
-    server = MCPServer(name="garmin-mcp", instructions=INSTRUCTIONS)
+    server = MCPServer(name="garmin-mcp", instructions=INSTRUCTIONS, middleware=[log_tool_calls])
     activity_tools.register(server, settings, session_factory)
     return server
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(name)s %(levelname)s %(message)s")
     build_server().run("stdio")
