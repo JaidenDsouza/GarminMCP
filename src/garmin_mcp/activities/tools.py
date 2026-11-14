@@ -14,15 +14,32 @@ from ..shared.tool_errors import expected_errors
 from ..shared.users import user_db
 from ..shared.weather import fetch_weather
 from . import service
+from .sync import DATA_TYPE, sync_activities as run_sync
 
+# All arguments are strings because Claude Desktop drops integer tool arguments.
+# Patterns keep the type guidance.
 SessionId = Annotated[
-    int,
+    str,
     Field(
-        description="The session_id from list_sessions. To find a run by date, "
-        "call list_sessions for that date range first."
+        pattern=r"^[0-9]+$",
+        description="A session_id from list_sessions, as a string, e.g. \"28\".",
     ),
 ]
-from .sync import DATA_TYPE, sync_activities as run_sync
+RunDate = Annotated[
+    str,
+    Field(pattern=r"^\d{4}-\d{2}-\d{2}$", description="Local date of the run, YYYY-MM-DD."),
+]
+Effort = Annotated[
+    str,
+    Field(pattern=r"^([1-9]|10)$", description="Perceived effort from 1 to 10, as a string, e.g. \"7\"."),
+]
+
+
+def _parse_date(value: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"Invalid date {value!r}; use YYYY-MM-DD.") from None
 
 
 def register(server: MCPServer, settings: Settings, session_factory: sessionmaker) -> None:
@@ -51,8 +68,8 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
     @server.tool()
     @expected_errors
     def list_sessions(
-        start_date: str | None = None,
-        end_date: str | None = None,
+        start_date: RunDate | None = None,
+        end_date: RunDate | None = None,
         activity_type: str | None = None,
         refresh: bool = False,
     ) -> dict:
@@ -69,8 +86,8 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
         resolve relative dates and tell whether recent runs might be missing.
         Use get_session with a session_id from here for one run's detail.
         """
-        end = date.fromisoformat(end_date) if end_date else date.today()
-        start = date.fromisoformat(start_date) if start_date else end - timedelta(days=14)
+        end = _parse_date(end_date) if end_date else date.today()
+        start = _parse_date(start_date) if start_date else end - timedelta(days=14)
         with user_db(session_factory) as db:
             if refresh or last_synced(db, DATA_TYPE) is None:
                 _sync(db)
@@ -83,29 +100,55 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
 
     @server.tool()
     @expected_errors
-    def get_session(session_id: SessionId) -> dict:
+    def get_session(session_id: SessionId | None = None, date: RunDate | None = None) -> dict:
         """Full detail for one run: per-interval segments (grouped by workout step),
         lap splits, HR, cadence, work/recovery summaries, HR drift, weather, and any
         saved effort/evaluation.
+
+        Pass exactly one of:
+            date: when the user names a day ("today", "last Friday"). If that day
+                has several runs, their summaries are returned instead; call again
+                with the chosen session_id.
+            session_id: when you already have one from list_sessions.
         """
+        if (session_id is None) == (date is None):
+            raise ValueError("Pass exactly one of session_id or date.")
         with user_db(session_factory) as db:
-            s = service.get_session(db, session_id)
-            if s is None:
-                raise ValueError(f"No session with id {session_id}.")
-            return {**freshness(db, DATA_TYPE, settings.stale_after_minutes), "session": service.session_detail(s)}
+            fresh = freshness(db, DATA_TYPE, settings.stale_after_minutes)
+            if session_id is not None:
+                s = service.get_session(db, int(session_id))
+                if s is None:
+                    raise ValueError(f"No session with id {session_id}.")
+                return {**fresh, "session": service.session_detail(s)}
+
+            runs = service.sessions_on(db, _parse_date(date))
+            if not runs:
+                hint = " Data may be stale: call sync_activities first." if fresh["stale"] else ""
+                raise ValueError(f"No runs on {date}.{hint}")
+            if len(runs) > 1:
+                return {
+                    **fresh,
+                    "multiple_runs": [service.summarize(s) for s in runs],
+                    "next_step": "Several runs on this date. Call get_session with one session_id.",
+                }
+            return {**fresh, "session": service.session_detail(runs[0])}
 
     @server.tool()
     @expected_errors
     def log_session_feedback(
-        session_id: SessionId, effort: int | None = None, evaluation: str | None = None
+        session_id: SessionId, effort: Effort | None = None, evaluation: str | None = None
     ) -> dict:
         """Save how a run felt and/or an evaluation of it. The only editable session fields.
 
         Args:
-            effort: perceived effort 1-10 (as reported by the athlete).
+            session_id: identifies the run exactly; find it with list_sessions or
+                get_session(date=...). Writes never select a run by date.
+            effort: perceived effort 1-10, as reported by the athlete.
             evaluation: short written assessment, e.g. what went well, pacing
                 issues, whether the session achieved its purpose.
         """
         with user_db(session_factory) as db:
-            s = service.log_feedback(db, session_id, effort, evaluation)
+            s = service.log_feedback(
+                db, int(session_id), int(effort) if effort is not None else None, evaluation
+            )
             return {"saved": True, "session": service.summarize(s), "evaluation": s.evaluation}

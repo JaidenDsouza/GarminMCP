@@ -100,6 +100,13 @@ def session_detail(s: Session) -> dict:
     }
 
 
+def sessions_on(db: UserScopedDB, day: date) -> list[Session]:
+    lo = datetime.combine(day, time.min)
+    hi = lo + timedelta(days=1)
+    stmt = db.select(Session, Session.start_time_local >= lo, Session.start_time_local < hi)
+    return db.all(stmt.order_by(Session.start_time_local))
+
+
 def get_session(db: UserScopedDB, session_id: int) -> Session | None:
     return db.get(Session, session_id)
 
