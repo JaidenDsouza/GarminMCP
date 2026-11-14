@@ -37,6 +37,14 @@ class UserScopedDB:
         obj.user_id = self.user_id
         self._orm.add(obj)
 
+    def delete(self, obj: Base) -> None:
+        if obj.user_id != self.user_id:
+            raise PermissionError("Row does not belong to the current user")
+        self._orm.delete(obj)
+
+    def flush(self) -> None:
+        self._orm.flush()
+
     def commit(self) -> None:
         self._orm.commit()
 

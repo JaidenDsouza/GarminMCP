@@ -5,6 +5,7 @@ import logging
 from mcp.server.mcpserver import MCPServer
 
 from .activities import tools as activity_tools
+from .workouts import tools as workout_tools
 from .shared.call_log import log_tool_calls
 from .shared.config import load_settings
 from .shared.db import init_db, make_engine
@@ -13,7 +14,10 @@ INSTRUCTIONS = """You are connected to the athlete's Garmin running data and coa
 Run data is a local copy of Garmin: check `stale`/`last_synced_at` in responses and
 refresh when recent runs might be missing. Paces are min:sec per km.
 To look at a specific run: call list_sessions for the dates, then get_session
-with its session_id."""
+with its session_id.
+Planning: plans are weekly (Mon-Sun). Check get_plan before planning. Add each
+workout with create_workout; it is saved to the plan only. Send a workout to the
+watch with push_workout only when the athlete asks for it."""
 
 
 def build_server() -> MCPServer:
@@ -23,6 +27,7 @@ def build_server() -> MCPServer:
 
     server = MCPServer(name="garmin-mcp", instructions=INSTRUCTIONS, middleware=[log_tool_calls])
     activity_tools.register(server, settings, session_factory)
+    workout_tools.register(server, settings, session_factory)
     return server
 
 

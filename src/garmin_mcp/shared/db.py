@@ -4,6 +4,7 @@ from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     Date,
     DateTime,
     Float,
@@ -14,6 +15,8 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
     event,
+    inspect,
+    text,
 )
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
@@ -52,11 +55,17 @@ class Workout(Base):
     date: Mapped[date] = mapped_column(Date)
     name: Mapped[str | None] = mapped_column(String(200))
     type: Mapped[str] = mapped_column(String(20))  # interval, tempo, easy, long
-    total_distance_m: Mapped[float | None] = mapped_column(Float)
-    steps: Mapped[dict] = mapped_column(JSON)
+    total_distance_m: Mapped[float | None] = mapped_column(Float)  # distance steps only
+    distance_is_partial: Mapped[bool | None] = mapped_column(Boolean, default=False)
+    steps: Mapped[list] = mapped_column(JSON)  # our step format, see workouts/format.py
     garmin_workout_id: Mapped[int | None] = mapped_column(Integer)
-    garmin_status: Mapped[str] = mapped_column(String(20), default="pending")  # pending/synced/failed
+    garmin_schedule_id: Mapped[int | None] = mapped_column(Integer)
+    # pending (not on Garmin) / pushed / failed (last Garmin call failed) / removed (cleaned up)
+    garmin_status: Mapped[str] = mapped_column(String(20), default="pending")
+    garmin_error: Mapped[str | None] = mapped_column(Text)
+    pushed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class Session(Base):
@@ -121,6 +130,26 @@ def make_engine(database_url: str) -> Engine:
     return engine
 
 
+def _add_missing_columns(engine: Engine) -> None:
+    """Minimal migration: add new nullable columns to existing tables.
+
+    create_all() only creates missing tables, never alters existing ones.
+    """
+    existing_tables = set(inspect(engine).get_table_names())
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if table.name not in existing_tables:
+                continue
+            have = {c["name"] for c in inspect(conn).get_columns(table.name)}
+            for col in table.columns:
+                if col.name not in have:
+                    if not col.nullable:
+                        raise RuntimeError(f"Cannot auto-add NOT NULL column {table.name}.{col.name}")
+                    col_type = col.type.compile(dialect=engine.dialect)
+                    conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN "{col.name}" {col_type}'))
+
+
 def init_db(engine: Engine) -> sessionmaker:
+    _add_missing_columns(engine)
     Base.metadata.create_all(engine)
     return sessionmaker(engine, expire_on_commit=False)

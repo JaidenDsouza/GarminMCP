@@ -40,7 +40,7 @@ def schemas(server):
 
 def _types(schema):
     if isinstance(schema, dict):
-        if "type" in schema:
+        if isinstance(schema.get("type"), str):  # skip properties *named* "type"
             yield schema["type"]
         for v in schema.values():
             yield from _types(v)
@@ -51,7 +51,7 @@ def _types(schema):
 
 def test_no_tool_exposes_numeric_parameters(server):
     for name, schema in schemas(server).items():
-        types = set(_types(schema["properties"]))
+        types = set(_types(schema))  # includes $defs, e.g. nested workout steps
         assert not types & {"integer", "number"}, f"{name} has numeric params: {types}"
 
 

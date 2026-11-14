@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from ..shared.config import Settings
 from ..shared.garmin_client import get_garmin, save_tokens
 from ..shared.sync_state import freshness, last_synced
+from ..shared.tool_args import parse_date
 from ..shared.tool_errors import expected_errors
 from ..shared.users import user_db
 from ..shared.weather import fetch_weather
@@ -33,13 +34,6 @@ Effort = Annotated[
     str,
     Field(pattern=r"^([1-9]|10)$", description="Perceived effort from 1 to 10, as a string, e.g. \"7\"."),
 ]
-
-
-def _parse_date(value: str) -> date:
-    try:
-        return date.fromisoformat(value)
-    except ValueError:
-        raise ValueError(f"Invalid date {value!r}; use YYYY-MM-DD.") from None
 
 
 def register(server: MCPServer, settings: Settings, session_factory: sessionmaker) -> None:
@@ -86,8 +80,8 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
         resolve relative dates and tell whether recent runs might be missing.
         Use get_session with a session_id from here for one run's detail.
         """
-        end = _parse_date(end_date) if end_date else date.today()
-        start = _parse_date(start_date) if start_date else end - timedelta(days=14)
+        end = parse_date(end_date) if end_date else date.today()
+        start = parse_date(start_date) if start_date else end - timedelta(days=14)
         with user_db(session_factory) as db:
             if refresh or last_synced(db, DATA_TYPE) is None:
                 _sync(db)
@@ -121,7 +115,7 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
                     raise ValueError(f"No session with id {session_id}.")
                 return {**fresh, "session": service.session_detail(s)}
 
-            runs = service.sessions_on(db, _parse_date(date))
+            runs = service.sessions_on(db, parse_date(date))
             if not runs:
                 hint = " Data may be stale: call sync_activities first." if fresh["stale"] else ""
                 raise ValueError(f"No runs on {date}.{hint}")
