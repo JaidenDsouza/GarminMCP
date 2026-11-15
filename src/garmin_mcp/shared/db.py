@@ -99,17 +99,14 @@ class Session(Base):
 
 
 class AthleteNote(Base):
+    """Append-only coaching memory. The latest note of a type is its current state."""
+
     __tablename__ = "athlete_notes"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    category: Mapped[str] = mapped_column(String(30))  # goal, injury, constraint, preference, ...
-    summary: Mapped[str] = mapped_column(Text)
-    details: Mapped[dict | None] = mapped_column(JSON)
-    status: Mapped[str] = mapped_column(String(20), default="active")  # active / resolved
-    valid_from: Mapped[date | None] = mapped_column(Date)
-    valid_to: Mapped[date | None] = mapped_column(Date)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    type: Mapped[str] = mapped_column(String(20))  # goal, injury, constraint, preference, other
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
 class SyncState(Base):
@@ -149,7 +146,21 @@ def _add_missing_columns(engine: Engine) -> None:
                     conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN "{col.name}" {col_type}'))
 
 
+def _replace_old_notes_table(engine: Engine) -> None:
+    """athlete_notes was redesigned (type + text). Replace the old table only if empty."""
+    if "athlete_notes" not in inspect(engine).get_table_names():
+        return
+    columns = {c["name"] for c in inspect(engine).get_columns("athlete_notes")}
+    if "type" in columns:
+        return
+    with engine.begin() as conn:
+        if conn.execute(text("SELECT COUNT(*) FROM athlete_notes")).scalar():
+            raise RuntimeError("athlete_notes has rows in the old format; migrate them by hand.")
+        conn.execute(text("DROP TABLE athlete_notes"))
+
+
 def init_db(engine: Engine) -> sessionmaker:
+    _replace_old_notes_table(engine)
     _add_missing_columns(engine)
     Base.metadata.create_all(engine)
     return sessionmaker(engine, expire_on_commit=False)
