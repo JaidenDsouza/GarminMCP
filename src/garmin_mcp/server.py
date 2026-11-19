@@ -15,7 +15,7 @@ INSTRUCTIONS = """You are connected to the athlete's Garmin running data and coa
 Run data is a local copy of Garmin: check `stale`/`last_synced_at` in responses and
 refresh when recent runs might be missing. Paces are min:sec per km.
 To look at a specific run: call list_sessions for the dates, then get_session
-with its session_id.
+with its run_id.
 Coaching context: call get_athlete_summary before creating, editing or pushing
 workouts and before giving training advice (it has goals, injuries, constraints and
 recent training); otherwise call it when context would help. When the athlete shares

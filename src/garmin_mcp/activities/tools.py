@@ -18,13 +18,14 @@ from . import service
 from .stream import bins_view
 from .sync import DATA_TYPE, sync_activities as run_sync
 
-# All arguments are strings because Claude Desktop drops integer tool arguments.
-# Patterns keep the type guidance.
-SessionId = Annotated[
+# Claude Desktop silently drops tool arguments named "session_id", so runs are
+# identified by run_id. Arguments are strings for consistency; patterns keep the
+# type guidance.
+RunId = Annotated[
     str,
     Field(
         pattern=r"^[0-9]+$",
-        description="A session_id from list_sessions, as a string, e.g. \"28\".",
+        description="A run_id from list_sessions, as a string, e.g. \"28\".",
     ),
 ]
 RunDate = Annotated[
@@ -80,7 +81,7 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
 
         Every response includes `today`, `last_synced_at` and `stale`, so you can
         resolve relative dates and tell whether recent runs might be missing.
-        Use get_session with a session_id from here for one run's detail.
+        Use get_session with a run_id from here for one run's detail.
         """
         end = parse_date(end_date) if end_date else date.today()
         start = parse_date(start_date) if start_date else end - timedelta(days=14)
@@ -96,7 +97,7 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
 
     @server.tool()
     @expected_errors
-    def get_session(session_id: SessionId | None = None, date: RunDate | None = None) -> dict:
+    def get_session(run_id: RunId | None = None, date: RunDate | None = None) -> dict:
         """Full detail for one run: per-interval segments (grouped by workout step),
         lap splits, HR, cadence, work/recovery summaries, HR drift, weather, and any
         saved effort/evaluation.
@@ -104,17 +105,17 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
         Pass exactly one of:
             date: when the user names a day ("today", "last Friday"). If that day
                 has several runs, their summaries are returned instead; call again
-                with the chosen session_id.
-            session_id: when you already have one from list_sessions.
+                with the chosen run_id.
+            run_id: when you already have one from list_sessions.
         """
-        if (session_id is None) == (date is None):
-            raise ValueError("Pass exactly one of session_id or date.")
+        if (run_id is None) == (date is None):
+            raise ValueError("Pass exactly one of run_id or date.")
         with user_db(session_factory) as db:
             fresh = freshness(db, DATA_TYPE, settings.stale_after_minutes)
-            if session_id is not None:
-                s = service.get_session(db, int(session_id))
+            if run_id is not None:
+                s = service.get_session(db, int(run_id))
                 if s is None:
-                    raise ValueError(f"No session with id {session_id}.")
+                    raise ValueError(f"No run with id {run_id}.")
                 return {**fresh, "session": service.session_detail(s)}
 
             runs = service.sessions_on(db, parse_date(date))
@@ -125,14 +126,14 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
                 return {
                     **fresh,
                     "multiple_runs": [service.summarize(s) for s in runs],
-                    "next_step": "Several runs on this date. Call get_session with one session_id.",
+                    "next_step": "Several runs on this date. Call get_session with one run_id.",
                 }
             return {**fresh, "session": service.session_detail(runs[0])}
 
     @server.tool()
     @expected_errors
     def get_session_bins(
-        session_id: SessionId, only: Literal["work", "recovery"] | None = None
+        run_id: RunId, only: Literal["work", "recovery"] | None = None
     ) -> dict:
         """Heart rate and pace in 30-second bins within each workout step (or each lap
         for runs without a structured workout). Each step's clock starts at 0:00, so
@@ -142,13 +143,13 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
         Costs more tokens than get_session; use it when lap-level detail isn't enough.
 
         Args:
-            session_id: from list_sessions or get_session.
+            run_id: from list_sessions or get_session.
             only: "work" for just the reps, "recovery" for just the recoveries.
         """
         with user_db(session_factory) as db:
-            s = service.get_session(db, int(session_id))
+            s = service.get_session(db, int(run_id))
             if s is None:
-                raise ValueError(f"No session with id {session_id}.")
+                raise ValueError(f"No run with id {run_id}.")
             if not s.bins:
                 hint = (
                     "Its HR/pace stream hasn't been fetched yet; call sync_activities "
@@ -156,18 +157,18 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
                     if s.stream is None
                     else "Garmin has no HR/pace samples for this run."
                 )
-                raise ValueError(f"No bins for session {session_id}. {hint}")
+                raise ValueError(f"No bins for run {run_id}. {hint}")
             return {"session": service.summarize(s), **bins_view(s.bins, only)}
 
     @server.tool()
     @expected_errors
     def log_session_feedback(
-        session_id: SessionId, effort: Effort | None = None, evaluation: str | None = None
+        run_id: RunId, effort: Effort | None = None, evaluation: str | None = None
     ) -> dict:
         """Save how a run felt and/or an evaluation of it. The only editable session fields.
 
         Args:
-            session_id: identifies the run exactly; find it with list_sessions or
+            run_id: identifies the run exactly; find it with list_sessions or
                 get_session(date=...). Writes never select a run by date.
             effort: perceived effort 1-10, as reported by the athlete.
             evaluation: short written assessment, e.g. what went well, pacing
@@ -175,6 +176,6 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
         """
         with user_db(session_factory) as db:
             s = service.log_feedback(
-                db, int(session_id), int(effort) if effort is not None else None, evaluation
+                db, int(run_id), int(effort) if effort is not None else None, evaluation
             )
             return {"saved": True, "session": service.summarize(s), "evaluation": s.evaluation}

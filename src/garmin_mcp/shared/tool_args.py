@@ -1,7 +1,7 @@
 """Argument types shared by tools.
 
-All arguments are strings because Claude Desktop drops integer tool arguments;
-JSON Schema patterns keep the type guidance.
+All arguments are strings for consistency; JSON Schema patterns keep the type
+guidance.
 """
 
 from datetime import date

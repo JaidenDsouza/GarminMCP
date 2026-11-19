@@ -28,7 +28,7 @@ def _block(block: dict | None) -> dict | None:
 def summarize(s: Session) -> dict:
     work = (s.metrics or {}).get("work")
     return {
-        "session_id": s.id,
+        "run_id": s.id,
         "date": s.start_time_local.strftime("%Y-%m-%d %a %H:%M"),
         "name": s.name,
         "type": s.activity_type,
@@ -118,7 +118,7 @@ def log_feedback(db: UserScopedDB, session_id: int, effort: int | None, evaluati
         raise ValueError("effort must be between 1 and 10.")
     s = db.get(Session, session_id)
     if s is None:
-        raise ValueError(f"No session with id {session_id}.")
+        raise ValueError(f"No run with id {session_id}.")
     if effort is not None:
         s.effort = effort
     if evaluation is not None:

@@ -200,11 +200,11 @@ def call(server, name, args):
 
 
 def test_get_session_bins_tool(server):
-    out = call(server, "get_session_bins", {"session_id": "1", "only": "recovery"})
+    out = call(server, "get_session_bins", {"run_id": "1", "only": "recovery"})
     assert [s["label"] for s in out["segments"]] == ["recovery after rep 1"]
     assert out["aligned_to"] == "workout steps"
 
 
 def test_get_session_bins_not_fetched_yet(server):
     with pytest.raises(ToolError, match="call sync_activities"):
-        asyncio.run(server.call_tool("get_session_bins", {"session_id": "2"}))
+        asyncio.run(server.call_tool("get_session_bins", {"run_id": "2"}))

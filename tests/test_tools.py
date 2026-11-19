@@ -49,19 +49,39 @@ def _types(schema):
             yield from _types(v)
 
 
+def _property_names(schema):
+    if isinstance(schema, dict):
+        for name, value in (schema.get("properties") or {}).items():
+            yield name
+            yield from _property_names(value)
+        for value in schema.values():
+            if isinstance(value, (dict, list)):
+                yield from _property_names(value)
+    elif isinstance(schema, list):
+        for v in schema:
+            yield from _property_names(v)
+
+
+def test_no_tool_has_a_session_id_argument(server):
+    # Claude Desktop silently drops arguments named session_id.
+    for name, schema in schemas(server).items():
+        assert "session_id" not in set(_property_names(schema)), name
+
+
 def test_no_tool_exposes_numeric_parameters(server):
+    # Consistency rule: all arguments are strings validated by the server.
     for name, schema in schemas(server).items():
         types = set(_types(schema))  # includes $defs, e.g. nested workout steps
         assert not types & {"integer", "number"}, f"{name} has numeric params: {types}"
 
 
-def test_session_id_is_text_with_digit_pattern(server):
-    prop = schemas(server)["log_session_feedback"]["properties"]["session_id"]
+def test_run_id_is_text_with_digit_pattern(server):
+    prop = schemas(server)["log_session_feedback"]["properties"]["run_id"]
     assert prop["type"] == "string" and prop["pattern"] == "^[0-9]+$"
 
 
 def test_get_session_by_text_id(server):
-    assert call(server, "get_session", {"session_id": "3"})["session"]["name"] == "3x1.5k"
+    assert call(server, "get_session", {"run_id": "3"})["session"]["name"] == "3x1.5k"
 
 
 def test_get_session_by_date_with_one_run(server):
@@ -76,10 +96,10 @@ def test_get_session_by_date_with_two_runs_lists_them(server):
 
 @pytest.mark.parametrize("args, message", [
     ({"date": "2026-11-01"}, "No runs on 2026-11-01"),
-    ({}, "exactly one of session_id or date"),
-    ({"session_id": "1", "date": "2026-11-13"}, "exactly one of session_id or date"),
-    ({"session_id": "abc"}, "session_id"),
-    ({"session_id": "999"}, "No session with id 999"),
+    ({}, "exactly one of run_id or date"),
+    ({"run_id": "1", "date": "2026-11-13"}, "exactly one of run_id or date"),
+    ({"run_id": "abc"}, "run_id"),
+    ({"run_id": "999"}, "No run with id 999"),
     ({"date": "2026-02-30"}, "Invalid date"),
 ])
 def test_get_session_errors_are_readable(server, args, message):
@@ -88,11 +108,11 @@ def test_get_session_errors_are_readable(server, args, message):
 
 
 def test_feedback_accepts_text_effort(server):
-    result = call(server, "log_session_feedback", {"session_id": "3", "effort": "7", "evaluation": "Strong"})
+    result = call(server, "log_session_feedback", {"run_id": "3", "effort": "7", "evaluation": "Strong"})
     assert result["session"]["effort"] == 7
 
 
 @pytest.mark.parametrize("effort", ["0", "11", "seven"])
 def test_feedback_rejects_bad_effort(server, effort):
     with pytest.raises(ToolError, match="effort"):
-        asyncio.run(server.call_tool("log_session_feedback", {"session_id": "3", "effort": effort}))
+        asyncio.run(server.call_tool("log_session_feedback", {"run_id": "3", "effort": effort}))
