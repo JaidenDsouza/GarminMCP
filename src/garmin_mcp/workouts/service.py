@@ -34,8 +34,6 @@ def _km(m: float | None) -> float | None:
     return round(m / 1000, 2) if m is not None else None
 
 
-# ---------- plans ----------
-
 def find_plan(db: UserScopedDB, day: date) -> Plan | None:
     start = week_start(day)
     return db.first(db.select(Plan, Plan.type == PLAN_TYPE, Plan.start_date == start))
@@ -80,8 +78,6 @@ def plan_view(db: UserScopedDB, day: date, today: date) -> dict:
         ),
     }
 
-
-# ---------- workouts ----------
 
 def workout_view(w: Workout) -> dict:
     return {
@@ -193,8 +189,6 @@ def delete_workout(db: UserScopedDB, garmin_factory: GarminFactory, workout_id: 
     db.commit()
     return {"deleted": view, "removed_from_garmin": removed_from_garmin}
 
-
-# ---------- Garmin ----------
 
 def _record_failure(db: UserScopedDB, w: Workout, step: str, e: Exception) -> dict:
     w.garmin_status = "failed"

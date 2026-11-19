@@ -94,8 +94,6 @@ def test_summary_combines_notes_plan_and_performance(db):
     assert s["recent_performance"]["weeks"][-1]["distance_km"] == 10.0
 
 
-# ---------- migration ----------
-
 OLD_NOTES = """CREATE TABLE athlete_notes (id INTEGER PRIMARY KEY, user_id INTEGER, category VARCHAR(30)
     NOT NULL, summary TEXT NOT NULL, details JSON, status VARCHAR(20), valid_from DATE,
     valid_to DATE, created_at DATETIME, updated_at DATETIME)"""
@@ -118,8 +116,6 @@ def test_old_notes_table_with_data_is_never_dropped(tmp_path):
     with pytest.raises(RuntimeError, match="migrate them by hand"):
         init_db(engine)
 
-
-# ---------- tools over MCP ----------
 
 @pytest.fixture
 def server(tmp_path, monkeypatch):

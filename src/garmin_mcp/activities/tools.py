@@ -1,7 +1,7 @@
 """MCP tools for completed runs."""
 
 from datetime import date, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
@@ -15,6 +15,7 @@ from ..shared.tool_errors import expected_errors
 from ..shared.users import user_db
 from ..shared.weather import fetch_weather
 from . import service
+from .stream import bins_view
 from .sync import DATA_TYPE, sync_activities as run_sync
 
 # All arguments are strings because Claude Desktop drops integer tool arguments.
@@ -56,6 +57,7 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
             result = _sync(db)
             return {
                 "new_sessions": [service.summarize(s) for s in result["new_sessions"]],
+                "older_runs_given_hr_pace_bins": result["streams_backfilled"],
                 "last_synced_at": result["last_synced_at"].isoformat(),
             }
 
@@ -126,6 +128,36 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
                     "next_step": "Several runs on this date. Call get_session with one session_id.",
                 }
             return {**fresh, "session": service.session_detail(runs[0])}
+
+    @server.tool()
+    @expected_errors
+    def get_session_bins(
+        session_id: SessionId, only: Literal["work", "recovery"] | None = None
+    ) -> dict:
+        """Heart rate and pace in 30-second bins within each workout step (or each lap
+        for runs without a structured workout). Each step's clock starts at 0:00, so
+        reps are directly comparable, e.g. how fast HR rose in rep 1 vs rep 6, HR
+        spikes (max_hr well above avg_hr), or how quickly HR dropped in each recovery.
+
+        Costs more tokens than get_session; use it when lap-level detail isn't enough.
+
+        Args:
+            session_id: from list_sessions or get_session.
+            only: "work" for just the reps, "recovery" for just the recoveries.
+        """
+        with user_db(session_factory) as db:
+            s = service.get_session(db, int(session_id))
+            if s is None:
+                raise ValueError(f"No session with id {session_id}.")
+            if not s.bins:
+                hint = (
+                    "Its HR/pace stream hasn't been fetched yet; call sync_activities "
+                    "(it fills in older runs a few at a time) and try again."
+                    if s.stream is None
+                    else "Garmin has no HR/pace samples for this run."
+                )
+                raise ValueError(f"No bins for session {session_id}. {hint}")
+            return {"session": service.summarize(s), **bins_view(s.bins, only)}
 
     @server.tool()
     @expected_errors

@@ -93,6 +93,8 @@ class Session(Base):
     laps: Mapped[list] = mapped_column(JSON)
     metrics: Mapped[dict] = mapped_column(JSON)
     weather: Mapped[dict | None] = mapped_column(JSON)
+    stream: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))  # trimmed samples; None = not fetched yet
+    bins: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))  # 30 s HR/pace bins per step or lap
     effort: Mapped[int | None] = mapped_column(Integer)  # 1-10
     evaluation: Mapped[str | None] = mapped_column(Text)
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

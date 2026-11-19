@@ -25,8 +25,6 @@ INTERVALS = [  # the spike's structure: warmup, 4 x (800 m + 2:00 jog), cooldown
 ]
 
 
-# ---------- format ----------
-
 def test_valid_steps_are_cleaned():
     steps = validate_steps(INTERVALS)
     assert steps[1]["steps"][0] == {"type": "run", "distance_km": "0.8", "pace": "3:50-3:55"}
@@ -73,8 +71,6 @@ def test_total_distance_and_description():
         "warmup 2 km; 4x (run 0.8 km @ 3:50-3:55/km; recover 2:00); cooldown until lap"
     )
 
-
-# ---------- translation to Garmin ----------
 
 def test_translation_matches_garmin_structure():
     w = to_garmin("4x800", validate_steps(INTERVALS))
@@ -134,8 +130,6 @@ def test_heart_rate_targets():
     assert (rng["targetValueOne"], rng["targetValueTwo"]) == (150, 160)
     assert "zoneNumber" not in rng
 
-
-# ---------- service with a fake Garmin ----------
 
 class FakeGarmin:
     def __init__(self):
@@ -346,8 +340,6 @@ def test_delete_pending_workout_never_logs_in(db):
 
     assert service.delete_workout(db, no_login, w.id)["removed_from_garmin"] is False
 
-
-# ---------- tools over MCP ----------
 
 @pytest.fixture
 def server(tmp_path, monkeypatch):
