@@ -310,7 +310,7 @@ def test_push_cleans_up_past_workouts(db, garmin):
     new = make(db)
     out = service.push_workout(db, lambda: garmin, new.id, TODAY)
     assert out["cleanup"] == {"removed_workout_ids": [old.id], "errors": []}
-    assert old.garmin_status == "removed" and old.garmin_workout_id is None
+    assert old.garmin_status == "removed" and old.garmin_workout_id is not None  # kept for linking runs
     assert list(garmin.workouts) == [new.garmin_workout_id]
     assert db.get(Workout, old.id) is not None  # kept as plan history
 

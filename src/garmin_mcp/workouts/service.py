@@ -11,6 +11,8 @@ from typing import Any
 
 from garminconnect.exceptions import GarminConnectNotFoundError
 
+from ..adherence.link import unlink_automatic
+from ..adherence.status import needs_decision, statuses
 from ..shared.db import Plan, Session, Workout
 from ..shared.scoped import UserScopedDB
 from .format import describe, total_distance, validate_steps
@@ -67,11 +69,13 @@ def plan_view(db: UserScopedDB, day: date, today: date) -> dict:
     )
     metres = sum(w.total_distance_m or 0 for w in workouts)
     partial = any(w.distance_is_partial for w in workouts)
+    status = statuses(db, workouts, today)
     return {
         "today": _day(today),
         "week": f"{_day(start)} to {_day(end)}",
         "plan": {"plan_id": plan.id, "summary": plan.summary} if plan else None,
-        "workouts": [workout_view(w) for w in workouts],
+        "workouts": [workout_view(w, status[w.id]) for w in workouts],
+        "needs_decision": needs_decision(db, today, week=(start, end)),
         "planned_distance_km": _km(metres),
         "distance_note": (
             "Lower bound: some steps are time or lap-button based." if partial else None
@@ -79,8 +83,9 @@ def plan_view(db: UserScopedDB, day: date, today: date) -> dict:
     }
 
 
-def workout_view(w: Workout) -> dict:
+def workout_view(w: Workout, status: dict | None = None) -> dict:
     return {
+        **(status or {}),
         "workout_id": w.id,
         "date": _day(w.date),
         "name": w.name,
@@ -155,9 +160,10 @@ def update_workout(
         _set_steps(w, steps)
     if name is not None:
         w.name = name
-    if day is not None:
+    if day is not None and day != w.date:
         w.date = day
         w.plan_id = _plan_for(db, day).id
+        unlink_automatic(db, w.id)  # matched by the old date; the next sync re-checks
     db.commit()  # the database is saved first; a Garmin failure doesn't lose the edit
 
     if w.garmin_workout_id is None:
@@ -172,7 +178,7 @@ def delete_workout(db: UserScopedDB, garmin_factory: GarminFactory, workout_id: 
     nothing is deleted so the call can be retried."""
     w = get_workout(db, workout_id)
     removed_from_garmin = False
-    if w.garmin_workout_id is not None:
+    if w.garmin_workout_id is not None and w.garmin_status != "removed":
         try:
             garmin_factory().delete_workout(w.garmin_workout_id)
             removed_from_garmin = True
@@ -183,7 +189,7 @@ def delete_workout(db: UserScopedDB, garmin_factory: GarminFactory, workout_id: 
                 f"Could not delete workout {w.id} from Garmin ({e}). Nothing was deleted; try again."
             ) from e
     for s in db.all(db.select(Session, Session.workout_id == w.id)):
-        s.workout_id = None
+        s.workout_id, s.link_source = None, None
     view = workout_view(w)
     db.delete(w)
     db.commit()
@@ -253,9 +259,9 @@ def _send(db: UserScopedDB, garmin_factory: GarminFactory, w: Workout, today: da
 def clean_up_past(db: UserScopedDB, garmin: Any, today: date) -> dict:
     """Remove past-dated GarminMCP workouts from Garmin so the watch stays uncluttered.
     They stay in the database as plan history. Failures are reported, not raised."""
-    past = db.all(
-        db.select(Workout, Workout.date < today, Workout.garmin_workout_id.is_not(None))
-    )
+    past = db.all(db.select(
+        Workout, Workout.date < today, Workout.garmin_workout_id.is_not(None), Workout.garmin_status != "removed"
+    ))
     removed, errors = [], []
     for w in past:
         try:
@@ -265,8 +271,7 @@ def clean_up_past(db: UserScopedDB, garmin: Any, today: date) -> dict:
         except Exception as e:
             errors.append(f"workout {w.id}: {e}"[:300])
             continue
-        w.garmin_workout_id = None
-        w.garmin_schedule_id = None
+        w.garmin_schedule_id = None  # garmin_workout_id is kept: runs done from it are matched by it
         w.garmin_status = "removed"
         removed.append(w.id)
     db.commit()

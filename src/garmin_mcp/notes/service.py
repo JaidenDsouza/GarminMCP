@@ -7,6 +7,7 @@ of each type is the current state of that type; older notes are its history.
 from datetime import date, datetime, time, timedelta, timezone
 
 from ..activities.service import summarize
+from ..adherence.status import needs_decision, recent_structured, week_adherence
 from ..shared.db import AthleteNote, Session
 from ..shared.scoped import UserScopedDB
 from ..workouts.service import plan_view, week_start
@@ -95,9 +96,12 @@ def athlete_summary(db: UserScopedDB, today: date) -> dict:
             "week": plan["week"],
             "summary": plan["plan"]["summary"] if plan["plan"] else None,
             "workouts": [
-                {k: w[k] for k in ("workout_id", "date", "name", "type", "summary", "garmin_status")}
+                {k: w[k] for k in ("workout_id", "date", "name", "type", "summary", "status", "run_id", "garmin_status")}
                 for w in plan["workouts"]
             ],
         },
+        "last_week": week_adherence(db, week_start(today) - timedelta(weeks=1), today),
+        "recent_structured_workouts": recent_structured(db),
+        "needs_decision": needs_decision(db, today),
         "recent_performance": recent_performance(db, today),
     }

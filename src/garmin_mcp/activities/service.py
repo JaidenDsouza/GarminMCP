@@ -37,7 +37,7 @@ def summarize(s: Session) -> dict:
         "avg_pace": format_pace(s.avg_pace_s_per_km),
         "avg_hr": s.avg_hr,
         "work_avg_pace": format_pace(work["avg_pace_s_per_km"]) if work else None,
-        "planned": s.workout_id is not None,
+        "workout_id": s.workout_id,
         "effort": s.effort,
         "has_evaluation": bool(s.evaluation),
     }

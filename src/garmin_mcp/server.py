@@ -5,6 +5,7 @@ import logging
 from mcp.server.mcpserver import MCPServer
 
 from .activities import tools as activity_tools
+from .adherence import tools as adherence_tools
 from .notes import tools as note_tools
 from .workouts import tools as workout_tools
 from .shared.call_log import log_tool_calls
@@ -22,7 +23,10 @@ recent training); otherwise call it when context would help. When the athlete sh
 a goal, injury, constraint or preference, save it with save_note.
 Planning: plans are weekly (Mon-Sun). Check get_plan before planning. Add each
 workout with create_workout; it is saved to the plan only. Send a workout to the
-watch with push_workout only when the athlete asks for it."""
+watch with push_workout only when the athlete asks for it.
+Planned vs actual: runs are linked to planned workouts at sync when it is certain;
+get_session shows the comparison. Unclear cases are listed in `needs_decision`:
+ask the athlete which workout the run was, then call link_run."""
 
 
 def build_server() -> MCPServer:
@@ -34,6 +38,7 @@ def build_server() -> MCPServer:
     activity_tools.register(server, settings, session_factory)
     workout_tools.register(server, settings, session_factory)
     note_tools.register(server, settings, session_factory)
+    adherence_tools.register(server, settings, session_factory)
     return server
 
 

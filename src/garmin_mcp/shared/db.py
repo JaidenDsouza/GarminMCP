@@ -58,7 +58,7 @@ class Workout(Base):
     total_distance_m: Mapped[float | None] = mapped_column(Float)  # distance steps only
     distance_is_partial: Mapped[bool | None] = mapped_column(Boolean, default=False)
     steps: Mapped[list] = mapped_column(JSON)  # our step format, see workouts/format.py
-    garmin_workout_id: Mapped[int | None] = mapped_column(Integer)
+    garmin_workout_id: Mapped[int | None] = mapped_column(Integer)  # kept after cleanup, for linking runs
     garmin_schedule_id: Mapped[int | None] = mapped_column(Integer)
     # pending (not on Garmin) / pushed / failed (last Garmin call failed) / removed (cleaned up)
     garmin_status: Mapped[str] = mapped_column(String(20), default="pending")
@@ -76,7 +76,10 @@ class Session(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     workout_id: Mapped[int | None] = mapped_column(ForeignKey("workouts.id"))
+    # garmin / date (linked at sync) or manual (link_run; workout_id None = not a planned run)
+    link_source: Mapped[str | None] = mapped_column(String(10))
     garmin_activity_id: Mapped[int] = mapped_column(Integer)
+    garmin_workout_id: Mapped[int | None] = mapped_column(Integer)  # workout started on the watch
     name: Mapped[str | None] = mapped_column(String(200))
     activity_type: Mapped[str] = mapped_column(String(50))
     start_time_local: Mapped[datetime] = mapped_column(DateTime)

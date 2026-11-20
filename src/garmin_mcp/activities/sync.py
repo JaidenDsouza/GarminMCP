@@ -7,13 +7,15 @@ from typing import Any
 
 from sqlalchemy import select
 
+from ..adherence.link import auto_link
 from ..shared.db import Session
 from ..shared.scoped import UserScopedDB
-from ..shared.sync_state import mark_synced
+from ..shared.sync_state import last_synced, mark_synced
 from .metrics import clean_raw_laps, compute_metrics
 from .stream import compute_bins, trim_stream
 
 DATA_TYPE = "activities"
+WORKOUT_IDS = "activity_workout_ids"  # one-off fill for runs synced before workoutId was stored
 PAGE_SIZE = 20
 MAX_ACTIVITIES_PER_SYNC = 200
 BACKFILL_PER_SYNC = 10
@@ -58,6 +60,7 @@ def _to_session(act: dict, raw_laps: list[dict], weather: dict | None) -> Sessio
     speed = act.get("averageSpeed")
     return Session(
         garmin_activity_id=act["activityId"],
+        garmin_workout_id=act.get("workoutId"),
         name=act.get("activityName"),
         activity_type=act["activityType"]["typeKey"],
         start_time_local=datetime.strptime(act["startTimeLocal"], "%Y-%m-%d %H:%M:%S"),
@@ -102,9 +105,30 @@ def sync_activities(
         stored.append(session)
 
     backfilled = backfill_streams(db, garmin, exclude={s.garmin_activity_id for s in stored})
+    backfill_workout_ids(db, garmin)
+    linked = auto_link(db)
     synced_at = mark_synced(db, DATA_TYPE, now)
     db.commit()
-    return {"new_sessions": stored, "streams_backfilled": backfilled, "last_synced_at": synced_at}
+    return {"new_sessions": stored, "streams_backfilled": backfilled, "runs_linked": linked,
+            "last_synced_at": synced_at}
+
+
+def backfill_workout_ids(db: UserScopedDB, garmin: Any) -> None:
+    """Runs synced before garmin_workout_id existed: read it from the activity list once."""
+    if last_synced(db, WORKOUT_IDS) is not None:
+        return
+    stored = {s.garmin_activity_id: s for s in db.all(db.select(Session, Session.garmin_workout_id.is_(None)))}
+    start = 0
+    while stored and start < MAX_ACTIVITIES_PER_SYNC * 5:
+        page = garmin.get_activities(start, 100, activitytype="running") or []
+        for act in page:
+            s = stored.pop(act["activityId"], None)
+            if s is not None and act.get("workoutId"):
+                s.garmin_workout_id = act["workoutId"]
+        if len(page) < 100:
+            break
+        start += 100
+    mark_synced(db, WORKOUT_IDS)
 
 
 def add_stream(garmin: Any, session: Session) -> bool:

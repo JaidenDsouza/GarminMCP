@@ -7,6 +7,7 @@ from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 from sqlalchemy.orm import sessionmaker
 
+from ..adherence.status import planned_block
 from ..shared.config import Settings
 from ..shared.garmin_client import get_garmin, save_tokens
 from ..shared.sync_state import freshness, last_synced
@@ -38,6 +39,10 @@ Effort = Annotated[
 ]
 
 
+def _detail(db, s) -> dict:
+    return {**service.session_detail(s), "planned": planned_block(db, s)}
+
+
 def register(server: MCPServer, settings: Settings, session_factory: sessionmaker) -> None:
     def _sync(db) -> dict:
         garmin = get_garmin(settings.garmin_tokenstore)
@@ -59,6 +64,7 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
             return {
                 "new_sessions": [service.summarize(s) for s in result["new_sessions"]],
                 "older_runs_given_hr_pace_bins": result["streams_backfilled"],
+                "runs_linked_to_planned_workouts": result["runs_linked"],
                 "last_synced_at": result["last_synced_at"].isoformat(),
             }
 
@@ -99,8 +105,9 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
     @expected_errors
     def get_session(run_id: RunId | None = None, date: RunDate | None = None) -> dict:
         """Full detail for one run: per-interval segments (grouped by workout step),
-        lap splits, HR, cadence, work/recovery summaries, HR drift, weather, and any
-        saved effort/evaluation.
+        lap splits, HR, cadence, work/recovery summaries, HR drift, weather, any
+        saved effort/evaluation, and `planned`: the planned workout it is linked to,
+        compared step by step (target vs actual per rep) or by totals.
 
         Pass exactly one of:
             date: when the user names a day ("today", "last Friday"). If that day
@@ -116,7 +123,7 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
                 s = service.get_session(db, int(run_id))
                 if s is None:
                     raise ValueError(f"No run with id {run_id}.")
-                return {**fresh, "session": service.session_detail(s)}
+                return {**fresh, "session": _detail(db, s)}
 
             runs = service.sessions_on(db, parse_date(date))
             if not runs:
@@ -128,7 +135,7 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
                     "multiple_runs": [service.summarize(s) for s in runs],
                     "next_step": "Several runs on this date. Call get_session with one run_id.",
                 }
-            return {**fresh, "session": service.session_detail(runs[0])}
+            return {**fresh, "session": _detail(db, runs[0])}
 
     @server.tool()
     @expected_errors
