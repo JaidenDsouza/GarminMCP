@@ -9,7 +9,7 @@ from .adherence import tools as adherence_tools
 from .notes import tools as note_tools
 from .workouts import tools as workout_tools
 from .shared.call_log import log_tool_calls
-from .shared.config import load_settings
+from .shared.config import Settings, load_settings
 from .shared.db import init_db, make_engine
 
 INSTRUCTIONS = """You are connected to the athlete's Garmin running data and coaching memory.
@@ -29,8 +29,8 @@ get_session shows the comparison. Unclear cases are listed in `needs_decision`:
 ask the athlete which workout the run was, then call link_run."""
 
 
-def build_server() -> MCPServer:
-    settings = load_settings()
+def build_server(settings: Settings | None = None) -> MCPServer:
+    settings = settings or load_settings()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     session_factory = init_db(make_engine(settings.database_url))
 
@@ -44,4 +44,9 @@ def build_server() -> MCPServer:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(name)s %(levelname)s %(message)s")
-    build_server().run("stdio")
+    settings = load_settings()
+    server = build_server(settings)
+    if settings.transport == "http":
+        server.run("streamable-http", host=settings.host, port=settings.port)
+    else:
+        server.run("stdio")
