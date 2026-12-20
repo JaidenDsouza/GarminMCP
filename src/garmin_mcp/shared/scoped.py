@@ -48,6 +48,9 @@ class UserScopedDB:
     def commit(self) -> None:
         self._orm.commit()
 
+    def rollback(self) -> None:
+        self._orm.rollback()
+
     def _check(self, stmt: Select) -> None:
         # Reject statements not built with self.select().
         where = stmt.whereclause

@@ -12,12 +12,12 @@ LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 class Settings:
     data_dir: Path
     database_url: str
-    garmin_tokenstore: str
     initial_sync_days: int
     stale_after_minutes: int
     transport: str = "stdio"
     host: str = "127.0.0.1"
     port: int = 8000
+    token_key: str | None = None  # Fernet key for stored Garmin tokens
 
 
 def load_settings() -> Settings:
@@ -35,7 +35,7 @@ def load_settings() -> Settings:
         port=int(os.getenv("PORT", "8000")),
         data_dir=data_dir,
         database_url=os.getenv("GARMIN_MCP_DB_URL", f"sqlite:///{data_dir / 'garmin_mcp.db'}"),
-        garmin_tokenstore=os.getenv("GARMINTOKENS", str(Path("~/.garminconnect").expanduser())),
+        token_key=os.getenv("GARMIN_MCP_TOKEN_KEY") or None,
         initial_sync_days=int(os.getenv("GARMIN_MCP_INITIAL_SYNC_DAYS", "90")),
         stale_after_minutes=int(os.getenv("GARMIN_MCP_STALE_AFTER_MINUTES", "60")),
     )

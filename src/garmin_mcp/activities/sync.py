@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from ..adherence.link import auto_link
 from ..shared.db import Session
+from ..shared.garmin_client import is_connection_problem
 from ..shared.scoped import UserScopedDB
 from ..shared.sync_state import last_synced, mark_synced
 from .metrics import clean_raw_laps, compute_metrics
@@ -138,6 +139,8 @@ def add_stream(garmin: Any, session: Session) -> bool:
         details = garmin.get_activity_details(str(session.garmin_activity_id), maxchart=100000, maxpoly=0)
         session.stream = trim_stream(details or {})
     except Exception as e:
+        if is_connection_problem(e):
+            raise
         log.warning("Stream fetch failed for activity %s: %s", session.garmin_activity_id, e)
         return False
     session.bins = compute_bins(session.stream, session.laps)

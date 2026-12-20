@@ -1,6 +1,6 @@
 """MCP tools for weekly plans and planned workouts."""
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import datetime as dt
 from typing import Annotated, Literal
 
@@ -9,7 +9,7 @@ from pydantic import Field
 from sqlalchemy.orm import sessionmaker
 
 from ..shared.config import Settings
-from ..shared.garmin_client import get_garmin, save_tokens
+from ..shared.garmin_client import GarminAccess
 from ..shared.tool_args import DateArg, parse_date
 from ..shared.tool_errors import expected_errors
 from ..shared.users import user_db
@@ -37,19 +37,21 @@ Steps = Annotated[
 
 
 def register(server: MCPServer, settings: Settings, session_factory: sessionmaker) -> None:
+    access = GarminAccess(session_factory, settings.token_key)
+
     @contextmanager
-    def garmin_session():
-        """Lazily logs in to Garmin only if the operation needs it, then saves tokens."""
-        used = []
+    def garmin_session(user_id: int):
+        """A factory that connects to Garmin only if the operation needs it. Once
+        connected, the user's Garmin lock is held until the tool call ends."""
+        with ExitStack() as stack:
+            used = []
 
-        def factory():
-            if not used:
-                used.append(get_garmin(settings.garmin_tokenstore))
-            return used[0]
+            def factory():
+                if not used:
+                    used.append(stack.enter_context(access.for_user(user_id)))
+                return used[0]
 
-        yield factory
-        if used:
-            save_tokens(used[0], settings.garmin_tokenstore)
+            yield factory
 
     @server.tool()
     @expected_errors
@@ -122,7 +124,7 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
         """
         today = dt.date.today()
         day = parse_date(date) if date else None
-        with user_db(session_factory) as db, garmin_session() as garmin:
+        with user_db(session_factory) as db, garmin_session(db.user_id) as garmin:
             w, garmin_result = service.update_workout(
                 db, garmin, int(workout_id), today, day=day, kind=type, steps=steps, name=name
             )
@@ -133,7 +135,7 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
     def delete_workout(workout_id: WorkoutId) -> dict:
         """Delete a planned workout, from Garmin too if it was pushed. If Garmin can't
         be reached, nothing is deleted and you can retry."""
-        with user_db(session_factory) as db, garmin_session() as garmin:
+        with user_db(session_factory) as db, garmin_session(db.user_id) as garmin:
             return service.delete_workout(db, garmin, int(workout_id))
 
     @server.tool()
@@ -144,5 +146,5 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
         again re-sends the current version. Also removes past GarminMCP workouts from
         Garmin to keep the watch uncluttered (`cleanup`)."""
         today = dt.date.today()
-        with user_db(session_factory) as db, garmin_session() as garmin:
+        with user_db(session_factory) as db, garmin_session(db.user_id) as garmin:
             return service.push_workout(db, garmin, int(workout_id), today)

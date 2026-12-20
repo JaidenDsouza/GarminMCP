@@ -14,6 +14,7 @@ from garminconnect.exceptions import GarminConnectNotFoundError
 from ..adherence.link import unlink_automatic
 from ..adherence.status import needs_decision, statuses
 from ..shared.db import Plan, Session, Workout
+from ..shared.garmin_client import is_connection_problem
 from ..shared.scoped import UserScopedDB
 from .format import describe, total_distance, validate_steps
 from .to_garmin import to_garmin
@@ -185,6 +186,8 @@ def delete_workout(db: UserScopedDB, garmin_factory: GarminFactory, workout_id: 
         except GarminConnectNotFoundError:
             removed_from_garmin = True  # already gone (e.g. deleted in the app)
         except Exception as e:
+            if is_connection_problem(e):
+                raise
             raise ValueError(
                 f"Could not delete workout {w.id} from Garmin ({e}). Nothing was deleted; try again."
             ) from e
@@ -197,9 +200,13 @@ def delete_workout(db: UserScopedDB, garmin_factory: GarminFactory, workout_id: 
 
 
 def _record_failure(db: UserScopedDB, w: Workout, step: str, e: Exception) -> dict:
+    """Record the failure on the workout. Login problems are re-raised after that,
+    so the caller sees "log in again" instead of a pointless "retry"."""
     w.garmin_status = "failed"
     w.garmin_error = f"{step}: {e}"[:500]
     db.commit()
+    if is_connection_problem(e):
+        raise e
     return {"ok": False, "error": w.garmin_error}
 
 
@@ -269,6 +276,8 @@ def clean_up_past(db: UserScopedDB, garmin: Any, today: date) -> dict:
         except GarminConnectNotFoundError:
             pass
         except Exception as e:
+            if is_connection_problem(e):
+                raise
             errors.append(f"workout {w.id}: {e}"[:300])
             continue
         w.garmin_schedule_id = None  # garmin_workout_id is kept: runs done from it are matched by it

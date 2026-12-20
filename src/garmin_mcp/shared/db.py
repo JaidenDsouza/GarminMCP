@@ -114,6 +114,20 @@ class AthleteNote(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
+class GarminAccount(Base):
+    """A user's Garmin login. The only copy of its tokens (see shared/garmin_client.py)."""
+
+    __tablename__ = "garmin_accounts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
+    garmin_profile_id: Mapped[int | None] = mapped_column(Integer)
+    tokens_encrypted: Mapped[str | None] = mapped_column(Text)  # Fernet; None after a dead login
+    status: Mapped[str] = mapped_column(String(20), default="active")  # active / needs_login
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_renewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class SyncState(Base):
     __tablename__ = "sync_state"
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)

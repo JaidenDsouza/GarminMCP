@@ -9,10 +9,10 @@ from typing import TypeVar
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from .garmin_client import GarminNotConnected
+from .garmin_client import GarminNotConnected, GarminUnavailable
 
 F = TypeVar("F", bound=Callable)
-EXPECTED = (ValueError, GarminNotConnected)
+EXPECTED = (ValueError, GarminNotConnected, GarminUnavailable)
 
 
 def expected_errors(fn: F) -> F:

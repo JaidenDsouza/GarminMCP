@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from ..adherence.status import planned_block
 from ..shared.config import Settings
-from ..shared.garmin_client import get_garmin, save_tokens
+from ..shared.garmin_client import GarminAccess
 from ..shared.sync_state import freshness, last_synced
 from ..shared.tool_args import parse_date
 from ..shared.tool_errors import expected_errors
@@ -44,11 +44,17 @@ def _detail(db, s) -> dict:
 
 
 def register(server: MCPServer, settings: Settings, session_factory: sessionmaker) -> None:
+    access = GarminAccess(session_factory, settings.token_key)
+
     def _sync(db) -> dict:
-        garmin = get_garmin(settings.garmin_tokenstore)
-        result = run_sync(db, garmin, fetch_weather, settings.initial_sync_days)
-        save_tokens(garmin, settings.garmin_tokenstore)
-        return result
+        with access.for_user(db.user_id) as garmin:
+            try:
+                return run_sync(db, garmin, fetch_weather, settings.initial_sync_days)
+            except Exception:
+                # End the sync's write transaction first, so saving renewed tokens
+                # (in their own transaction) isn't blocked by it.
+                db.rollback()
+                raise
 
     @server.tool()
     @expected_errors
