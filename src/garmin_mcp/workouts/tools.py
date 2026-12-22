@@ -1,7 +1,6 @@
 """MCP tools for weekly plans and planned workouts."""
 
 from contextlib import ExitStack, contextmanager
-import datetime as dt
 from typing import Annotated, Literal
 
 from mcp.server.mcpserver import MCPServer
@@ -66,9 +65,9 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
         Args:
             week_of: any date in the week, YYYY-MM-DD. Defaults to this week.
         """
-        today = dt.date.today()
-        day = parse_date(week_of) if week_of else today
         with user_db(session_factory) as db:
+            today = db.today()
+            day = parse_date(week_of) if week_of else today
             return service.plan_view(db, day, today)
 
     @server.tool()
@@ -81,11 +80,10 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
             summary: the week's intent, e.g. focus, key sessions, total volume,
                 constraints taken into account.
         """
-        today = dt.date.today()
         day = parse_date(week_of)
         with user_db(session_factory) as db:
             service.save_plan(db, day, summary)
-            return service.plan_view(db, day, today)
+            return service.plan_view(db, day, db.today())
 
     @server.tool()
     @expected_errors
@@ -122,11 +120,10 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
         all steps. If the workout was already pushed, the same Garmin workout is updated
         in place (and rescheduled if the date changed); `garmin` reports the result.
         """
-        today = dt.date.today()
         day = parse_date(date) if date else None
         with user_db(session_factory) as db, garmin_session(db.user_id) as garmin:
             w, garmin_result = service.update_workout(
-                db, garmin, int(workout_id), today, day=day, kind=type, steps=steps, name=name
+                db, garmin, int(workout_id), db.today(), day=day, kind=type, steps=steps, name=name
             )
             return {"updated": service.workout_view(w), "garmin": garmin_result}
 
@@ -145,6 +142,5 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
         syncs to the watch. Only call this when the athlete asks. Safe to retry; pushing
         again re-sends the current version. Also removes past GarminMCP workouts from
         Garmin to keep the watch uncluttered (`cleanup`)."""
-        today = dt.date.today()
         with user_db(session_factory) as db, garmin_session(db.user_id) as garmin:
-            return service.push_workout(db, garmin, int(workout_id), today)
+            return service.push_workout(db, garmin, int(workout_id), db.today())

@@ -1,5 +1,6 @@
 """User-scoped data access: reads are filtered by user_id, inserts are stamped with it."""
 
+from datetime import date, datetime, tzinfo
 from typing import Any, TypeVar
 
 from sqlalchemy import Select, select
@@ -11,9 +12,15 @@ M = TypeVar("M", bound=Base)
 
 
 class UserScopedDB:
-    def __init__(self, orm: OrmSession, user_id: int):
+    def __init__(self, orm: OrmSession, user_id: int, tz: tzinfo | None = None):
         self._orm = orm
         self.user_id = user_id
+        # The user's time zone; without one, the server's (on Railway that is UTC).
+        self.tz = tz or datetime.now().astimezone().tzinfo
+
+    def today(self) -> date:
+        """Today's date where the athlete is, not where the server is."""
+        return datetime.now(self.tz).date()
 
     def select(self, model: type[M], *where: Any) -> Select[tuple[M]]:
         return select(model).where(model.user_id == self.user_id, *where)

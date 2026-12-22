@@ -7,6 +7,7 @@ this machine) there is no token and the single local user is used.
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from sqlalchemy import select
@@ -45,4 +46,12 @@ def current_user_id(session_factory: sessionmaker) -> int:
 def user_db(session_factory: sessionmaker) -> Iterator[UserScopedDB]:
     user_id = current_user_id(session_factory)
     with session_factory() as orm:
-        yield UserScopedDB(orm, user_id)
+        user = orm.get(User, user_id)
+        yield UserScopedDB(orm, user_id, _zone(user.time_zone if user else None))
+
+
+def _zone(name: str | None):
+    try:
+        return ZoneInfo(name) if name else None
+    except ZoneInfoNotFoundError:
+        return None

@@ -20,9 +20,9 @@ def _day(d: date) -> str:
     return d.strftime("%Y-%m-%d %a")
 
 
-def _synced_after(day: date, synced: datetime | None) -> bool:
-    """Has a sync finished after the end of `day` (local time)?"""
-    end = datetime.combine(day + timedelta(days=1), time.min).astimezone()
+def _synced_after(day: date, synced: datetime | None, tz) -> bool:
+    """Has a sync finished after the end of `day` in the athlete's time zone?"""
+    end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=tz)
     return synced is not None and synced > end
 
 
@@ -59,7 +59,7 @@ def statuses(db: UserScopedDB, workouts: list[Workout], today: date) -> dict[int
             status = "done"
         elif open_.get(w.id):
             status = "needs_decision"
-        elif _synced_after(w.date, synced):
+        elif _synced_after(w.date, synced, db.tz):
             status = "missed"
         else:
             status = "upcoming" if w.date >= today else "awaiting_sync"

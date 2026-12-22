@@ -1,6 +1,6 @@
 """MCP tools for completed runs."""
 
-from datetime import date, timedelta
+from datetime import timedelta
 from typing import Annotated, Literal
 
 from mcp.server.mcpserver import MCPServer
@@ -95,14 +95,14 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
         resolve relative dates and tell whether recent runs might be missing.
         Use get_session with a run_id from here for one run's detail.
         """
-        end = parse_date(end_date) if end_date else date.today()
-        start = parse_date(start_date) if start_date else end - timedelta(days=14)
         with user_db(session_factory) as db:
+            end = parse_date(end_date) if end_date else db.today()
+            start = parse_date(start_date) if start_date else end - timedelta(days=14)
             if refresh or last_synced(db, DATA_TYPE) is None:
                 _sync(db)
             return {
                 **freshness(db, DATA_TYPE, settings.stale_after_minutes),
-                "today": date.today().strftime("%Y-%m-%d %a"),
+                "today": db.today().strftime("%Y-%m-%d %a"),
                 "range": [start.isoformat(), end.isoformat()],
                 "sessions": service.list_sessions(db, start, end, activity_type),
             }

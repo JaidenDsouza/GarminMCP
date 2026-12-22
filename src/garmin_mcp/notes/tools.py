@@ -1,6 +1,5 @@
 """MCP tools for athlete notes and the athlete summary."""
 
-import datetime as dt
 from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
@@ -31,7 +30,7 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
         with user_db(session_factory) as db:
             return {
                 **freshness(db, DATA_TYPE, settings.stale_after_minutes),
-                **service.athlete_summary(db, dt.date.today()),
+                **service.athlete_summary(db, db.today()),
             }
 
     @server.tool()
@@ -54,7 +53,7 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
         """
         with user_db(session_factory) as db:
             note = service.save_note(db, type, text)
-            return {"saved": service.note_view(note), "replaces_previous_of_type": True}
+            return {"saved": service.note_view(note, db.tz), "replaces_previous_of_type": True}
 
     @server.tool()
     @expected_errors

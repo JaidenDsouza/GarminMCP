@@ -140,13 +140,7 @@ def test_unknown_note_type_rejected_by_schema(server):
         asyncio.run(server.call_tool("save_note", {"type": "mood", "text": "great"}))
 
 
-def test_written_date_is_local_not_utc(monkeypatch):
-    import time as _time
-    monkeypatch.setenv("TZ", "America/Chicago")
-    _time.tzset()
-    try:
-        # 03:30 UTC on the 15th is still the evening of the 14th in Chicago
-        assert service.local_date(datetime(2026, 11, 15, 3, 30)) == date(2026, 11, 14)
-    finally:
-        monkeypatch.undo()
-        _time.tzset()
+def test_written_date_is_in_the_athletes_time_zone():
+    from zoneinfo import ZoneInfo
+    # 03:30 UTC on the 15th is still the evening of the 14th in Chicago
+    assert service.local_date(datetime(2026, 11, 15, 3, 30), ZoneInfo("America/Chicago")) == date(2026, 11, 14)

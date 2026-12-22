@@ -18,19 +18,18 @@ RECENT_WEEKS = 4
 RECENT_RUNS = 3
 
 
-def local_date(stored_utc: datetime) -> date:
-    """created_at is stored in UTC (SQLite drops the tzinfo); show the local date.
-    Locally that is the athlete's timezone; a hosted server will need the user's."""
+def local_date(stored_utc: datetime, tz) -> date:
+    """created_at is stored in UTC (SQLite drops the tzinfo); show the athlete's date."""
     utc = stored_utc if stored_utc.tzinfo else stored_utc.replace(tzinfo=timezone.utc)
-    return utc.astimezone().date()
+    return utc.astimezone(tz).date()
 
 
-def note_view(n: AthleteNote) -> dict:
+def note_view(n: AthleteNote, tz) -> dict:
     return {
         "note_id": n.id,
         "type": n.type,
         "text": n.text,
-        "written": local_date(n.created_at).strftime("%Y-%m-%d %a"),
+        "written": local_date(n.created_at, tz).strftime("%Y-%m-%d %a"),
     }
 
 
@@ -54,7 +53,7 @@ def save_note(db: UserScopedDB, kind: str, text: str) -> AthleteNote:
 
 def list_notes(db: UserScopedDB, kind: str | None = None) -> list[dict]:
     where = [AthleteNote.type == kind] if kind else []
-    return [note_view(n) for n in db.all(_newest_first(db.select(AthleteNote, *where)))]
+    return [note_view(n, db.tz) for n in db.all(_newest_first(db.select(AthleteNote, *where)))]
 
 
 def current_notes(db: UserScopedDB) -> dict:
@@ -62,7 +61,7 @@ def current_notes(db: UserScopedDB) -> dict:
     current = {}
     for kind in NOTE_TYPES:
         latest = db.first(_newest_first(db.select(AthleteNote, AthleteNote.type == kind)).limit(1))
-        current[kind] = note_view(latest) if latest else None
+        current[kind] = note_view(latest, db.tz) if latest else None
     return current
 
 
