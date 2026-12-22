@@ -34,6 +34,56 @@ class User(Base):
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
+    is_admin: Mapped[bool | None] = mapped_column(Boolean, default=False)
+    time_zone: Mapped[str | None] = mapped_column(String(64))  # IANA name from Garmin, e.g. America/Chicago
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# OAuth tables. Used only by auth/provider.py, which is the layer that decides who
+# the user is, so they are not accessed through UserScopedDB. Codes and tokens are
+# stored as SHA-256 hashes: the server only ever compares, never needs them back.
+
+
+class OAuthClient(Base):
+    """An app that registered itself (Claude, Claude Code)."""
+
+    __tablename__ = "oauth_clients"
+    client_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    info: Mapped[dict] = mapped_column(JSON)  # OAuthClientInformationFull
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class OAuthRequest(Base):
+    """A login in progress: between /authorize and the login form being submitted."""
+
+    __tablename__ = "oauth_requests"
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(100))
+    params: Mapped[dict] = mapped_column(JSON)  # AuthorizationParams
+    expires_at: Mapped[float] = mapped_column(Float)
+
+
+class OAuthCode(Base):
+    __tablename__ = "oauth_codes"
+    code_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(100))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    params: Mapped[dict] = mapped_column(JSON)  # AuthorizationParams
+    expires_at: Mapped[float] = mapped_column(Float)
+
+
+class AuthToken(Base):
+    """An access or refresh token we issued. Both of one grant share pair_id."""
+
+    __tablename__ = "auth_tokens"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10))  # access / refresh
+    pair_id: Mapped[str] = mapped_column(String(64), index=True)
+    client_id: Mapped[str] = mapped_column(String(100))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    scopes: Mapped[list] = mapped_column(JSON)
+    resource: Mapped[str | None] = mapped_column(String(500))
+    expires_at: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

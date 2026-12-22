@@ -2,15 +2,18 @@
 
 import logging
 
+from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver import MCPServer
 
 from .activities import tools as activity_tools
+from .auth.provider import SCOPE, GarminOAuthProvider
 from .adherence import tools as adherence_tools
 from .notes import tools as note_tools
 from .workouts import tools as workout_tools
 from .shared.call_log import log_tool_calls
 from .shared.config import Settings, load_settings
 from .shared.db import init_db, make_engine
+from .shared.users import require_auth
 
 INSTRUCTIONS = """You are connected to the athlete's Garmin running data and coaching memory.
 Run data is a local copy of Garmin: check `stale`/`last_synced_at` in responses and
@@ -34,7 +37,25 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     session_factory = init_db(make_engine(settings.database_url))
 
-    server = MCPServer(name="garmin-mcp", instructions=INSTRUCTIONS, middleware=[log_tool_calls])
+    auth_kwargs = {}
+    if settings.auth_enabled:
+        url = settings.public_url
+        auth_kwargs = {
+            "auth_server_provider": GarminOAuthProvider(session_factory, url),
+            "auth": AuthSettings(
+                issuer_url=url,
+                resource_server_url=f"{url}/mcp",
+                validate_token_resource=True,  # refuse tokens issued for another server
+                required_scopes=[SCOPE],
+                client_registration_options=ClientRegistrationOptions(
+                    enabled=True, valid_scopes=[SCOPE], default_scopes=[SCOPE]
+                ),
+                revocation_options=RevocationOptions(enabled=True),
+            ),
+        }
+    require_auth(settings.auth_enabled)
+
+    server = MCPServer(name="garmin-mcp", instructions=INSTRUCTIONS, middleware=[log_tool_calls], **auth_kwargs)
     activity_tools.register(server, settings, session_factory)
     workout_tools.register(server, settings, session_factory)
     note_tools.register(server, settings, session_factory)

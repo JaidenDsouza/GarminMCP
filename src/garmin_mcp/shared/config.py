@@ -18,6 +18,18 @@ class Settings:
     host: str = "127.0.0.1"
     port: int = 8000
     token_key: str | None = None  # Fernet key for stored Garmin tokens
+    public_url: str | None = None  # e.g. https://garmin.example.com; turns on OAuth over HTTP
+    invite_code: str | None = None  # needed once, when a new Garmin account signs up
+    admin_profile_id: int | None = None  # Garmin profile id of the admin
+
+    @property
+    def auth_enabled(self) -> bool:
+        return self.transport == "http" and self.public_url is not None
+
+
+def _optional_int(name: str) -> int | None:
+    value = os.getenv(name)
+    return int(value) if value else None
 
 
 def load_settings() -> Settings:
@@ -25,10 +37,14 @@ def load_settings() -> Settings:
     transport = os.getenv("GARMIN_MCP_TRANSPORT", "stdio")
     if transport not in TRANSPORTS:
         raise ValueError(f"GARMIN_MCP_TRANSPORT must be one of {', '.join(TRANSPORTS)} (got {transport!r})")
+    public_url = (os.getenv("GARMIN_MCP_PUBLIC_URL") or "").rstrip("/") or None
     host = os.getenv("GARMIN_MCP_HOST", "127.0.0.1")
-    if transport == "http" and host not in LOOPBACK_HOSTS:
-        # No authentication yet: anyone who can reach the port could read and change the data.
-        raise ValueError(f"GARMIN_MCP_HOST must be a loopback address until auth exists (got {host!r})")
+    if transport == "http" and public_url is None and host not in LOOPBACK_HOSTS:
+        # Without auth, anyone who can reach the port could read and change the data.
+        raise ValueError(
+            f"GARMIN_MCP_HOST must be a loopback address unless auth is on "
+            f"(set GARMIN_MCP_PUBLIC_URL) (got {host!r})"
+        )
     return Settings(
         transport=transport,
         host=host,
@@ -36,6 +52,9 @@ def load_settings() -> Settings:
         data_dir=data_dir,
         database_url=os.getenv("GARMIN_MCP_DB_URL", f"sqlite:///{data_dir / 'garmin_mcp.db'}"),
         token_key=os.getenv("GARMIN_MCP_TOKEN_KEY") or None,
+        public_url=public_url,
+        invite_code=os.getenv("GARMIN_MCP_INVITE_CODE") or None,
+        admin_profile_id=_optional_int("GARMIN_MCP_ADMIN_PROFILE_ID"),
         initial_sync_days=int(os.getenv("GARMIN_MCP_INITIAL_SYNC_DAYS", "90")),
         stale_after_minutes=int(os.getenv("GARMIN_MCP_STALE_AFTER_MINUTES", "60")),
     )
