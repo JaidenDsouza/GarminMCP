@@ -6,6 +6,7 @@ from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, Re
 from mcp.server.mcpserver import MCPServer
 
 from .activities import tools as activity_tools
+from .auth import login as login_page
 from .auth.provider import SCOPE, GarminOAuthProvider
 from .adherence import tools as adherence_tools
 from .notes import tools as note_tools
@@ -37,11 +38,12 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     session_factory = init_db(make_engine(settings.database_url))
 
-    auth_kwargs = {}
+    auth_kwargs, provider = {}, None
     if settings.auth_enabled:
         url = settings.public_url
+        provider = GarminOAuthProvider(session_factory, url)
         auth_kwargs = {
-            "auth_server_provider": GarminOAuthProvider(session_factory, url),
+            "auth_server_provider": provider,
             "auth": AuthSettings(
                 issuer_url=url,
                 resource_server_url=f"{url}/mcp",
@@ -60,6 +62,8 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     workout_tools.register(server, settings, session_factory)
     note_tools.register(server, settings, session_factory)
     adherence_tools.register(server, settings, session_factory)
+    if provider is not None:
+        login_page.register(server, settings, session_factory, provider)
     return server
 
 
