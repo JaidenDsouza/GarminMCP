@@ -87,6 +87,16 @@ class AuthToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class AdminSession(Base):
+    """A logged-in admin browser. The cookie holds the token; we keep its hash."""
+
+    __tablename__ = "admin_sessions"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    csrf_token: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[float] = mapped_column(Float)
+
+
 class AppSetting(Base):
     """Server-wide settings the admin can change while the server runs (e.g. invite_code)."""
 

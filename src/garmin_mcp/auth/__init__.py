@@ -1,11 +1,11 @@
-"""OAuth authorization server, login and sign-up pages."""
+"""OAuth authorization server, login and sign-up pages, admin page."""
 
 from mcp.server.mcpserver import MCPServer
 from sqlalchemy.orm import sessionmaker
 
 from ..shared.config import Settings
 from ..shared.garmin_client import GarminAccess
-from . import login
+from . import admin, login
 from .accounts import seed_invite_code
 from .forms import GarminForm
 from .provider import GarminOAuthProvider
@@ -17,3 +17,4 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
     form = GarminForm(server)
     access = GarminAccess(session_factory, settings.token_key)
     login.register(server, settings, session_factory, provider, form, access)
+    admin.register(server, settings, session_factory, form, access)

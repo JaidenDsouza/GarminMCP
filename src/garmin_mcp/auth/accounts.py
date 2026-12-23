@@ -1,14 +1,14 @@
-"""Accounts: matching a Garmin login to a user, and the invite code."""
+"""Accounts: matching a Garmin login to a user, the invite code, removing a user."""
 
 import hmac
 import logging
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import sessionmaker
 
 from ..shared.config import Settings
-from ..shared.db import AppSetting, GarminAccount, User
+from ..shared.db import AppSetting, Base, GarminAccount, User
 from ..shared.garmin_client import GarminAccess
 
 log = logging.getLogger(__name__)
@@ -77,3 +77,18 @@ def record_login(session_factory: sessionmaker, settings: Settings, access: Garm
     access.save_login(user_id, garmin)
     log.info("Login completed for user %s", user_id)
     return user_id
+
+
+def user_tables() -> list:
+    """Every table with a user_id column, children before parents."""
+    return [t for t in reversed(Base.metadata.sorted_tables) if "user_id" in t.c]
+
+
+def delete_user(session_factory: sessionmaker, user_id: int) -> None:
+    """Remove a user and everything that belongs to them, in one transaction."""
+    with session_factory() as orm:
+        for table in user_tables():
+            orm.execute(delete(table).where(table.c.user_id == user_id))
+        orm.execute(delete(User).where(User.id == user_id))
+        orm.commit()
+    log.info("Removed user %s", user_id)
