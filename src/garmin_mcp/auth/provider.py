@@ -63,7 +63,6 @@ class GarminOAuthProvider:
         # Database calls are synchronous; keep them off the event loop.
         return await anyio.to_thread.run_sync(fn)
 
-    # --- Clients -------------------------------------------------------------
 
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
         def load():
@@ -81,7 +80,6 @@ class GarminOAuthProvider:
 
         await self._run(save)
 
-    # --- Authorization -------------------------------------------------------
 
     async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
         """Remember the request and send the browser to our login page."""
@@ -89,7 +87,7 @@ class GarminOAuthProvider:
 
         def save():
             with self._sessions() as orm:
-                # Tidy up expired rows; they are already refused, this only keeps tables small.
+                # Expired rows are already refused; deleting them keeps the tables small.
                 orm.execute(delete(OAuthRequest).where(OAuthRequest.expires_at < self._now()))
                 orm.execute(delete(OAuthCode).where(OAuthCode.expires_at < self._now()))
                 orm.execute(delete(AuthToken).where(AuthToken.expires_at < int(self._now())))
@@ -157,7 +155,6 @@ class GarminOAuthProvider:
 
         return await self._run(exchange)
 
-    # --- Tokens --------------------------------------------------------------
 
     def _issue(self, orm: Any, user_id: int, client_id: str, scopes: list[str], resource: str | None) -> OAuthToken:
         access, refresh, pair = _new_secret(), _new_secret(), _new_secret()
