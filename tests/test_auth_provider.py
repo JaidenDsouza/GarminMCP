@@ -149,3 +149,15 @@ def test_without_a_token_auth_mode_refuses_instead_of_using_local_data(setup):
     finally:
         users.require_auth(False)
     assert users.current_user_id(factory)  # stdio: the local user
+
+
+def test_starting_a_login_clears_expired_rows(setup):
+    provider, factory, uid, clock = setup
+    tokens_for(provider, uid)
+    login(provider, uid)  # a code never exchanged
+    clock.t += REFRESH_TTL_S + 1
+    run(provider.authorize(CLIENT, PARAMS))
+    with factory() as orm:
+        counts = [orm.execute(text(f"SELECT COUNT(*) FROM {t}")).scalar()
+                  for t in ("auth_tokens", "oauth_codes", "oauth_requests")]
+    assert counts == [0, 0, 1]  # only the login just started

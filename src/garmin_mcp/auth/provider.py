@@ -89,7 +89,10 @@ class GarminOAuthProvider:
 
         def save():
             with self._sessions() as orm:
+                # Tidy up expired rows; they are already refused, this only keeps tables small.
                 orm.execute(delete(OAuthRequest).where(OAuthRequest.expires_at < self._now()))
+                orm.execute(delete(OAuthCode).where(OAuthCode.expires_at < self._now()))
+                orm.execute(delete(AuthToken).where(AuthToken.expires_at < int(self._now())))
                 orm.add(OAuthRequest(id=request_id, client_id=client.client_id,
                                      params=params.model_dump(mode="json"),
                                      expires_at=self._now() + REQUEST_TTL_S))
