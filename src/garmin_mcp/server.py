@@ -6,7 +6,7 @@ from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, Re
 from mcp.server.mcpserver import MCPServer
 
 from .activities import tools as activity_tools
-from .auth import login as login_page
+from . import auth
 from .auth.provider import SCOPE, GarminOAuthProvider
 from .adherence import tools as adherence_tools
 from .notes import tools as note_tools
@@ -63,7 +63,7 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     note_tools.register(server, settings, session_factory)
     adherence_tools.register(server, settings, session_factory)
     if provider is not None:
-        login_page.register(server, settings, session_factory, provider)
+        auth.register(server, settings, session_factory, provider)
     return server
 
 

@@ -19,7 +19,7 @@ class Settings:
     port: int = 8000
     token_key: str | None = None  # Fernet key for stored Garmin tokens
     public_url: str | None = None  # e.g. https://garmin.example.com; turns on OAuth over HTTP
-    invite_code: str | None = None  # needed once, when a new Garmin account signs up
+    invite_code: str | None = None  # first invite code; after that the admin page changes it
     admin_profile_id: int | None = None  # Garmin profile id of the admin
 
     @property

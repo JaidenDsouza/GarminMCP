@@ -18,7 +18,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy import text
 
-from garmin_mcp.auth import login as login_module
+from garmin_mcp.auth import forms as login_module
 from garmin_mcp.server import build_server
 from garmin_mcp.shared.config import load_settings
 from garmin_mcp.shared.crypto import new_key
@@ -127,8 +127,11 @@ def start_login(http, base, client_id):
     return parse_qs(urlparse(login_url).query)["request"][0], verifier
 
 
-def submit(http, request_id, email, password, invite=""):
-    return http.post("/login", data={"request": request_id, "email": email, "password": password, "invite": invite})
+def submit(http, request_id, email, password, invite=None):
+    """Log in, or sign up when an invite is given."""
+    if invite is None:
+        return http.post("/login", data={"request": request_id, "email": email, "password": password})
+    return http.post("/signup", data={"request": request_id, "email": email, "password": password, "invite": invite})
 
 
 def get_tokens(http, base, client_id, code, verifier):
@@ -138,7 +141,7 @@ def get_tokens(http, base, client_id, code, verifier):
     return r.json()
 
 
-def connect(base, email, password, invite=""):
+def connect(base, email, password, invite=None):
     """Register, log in through the page, return the token response."""
     with httpx.Client(base_url=base) as http:
         client_id = register(http)
@@ -188,8 +191,9 @@ def test_new_friend_needs_the_invite_and_gets_their_own_empty_data(site):
     base, db = site
     with httpx.Client(base_url=base) as http:
         request_id, _ = start_login(http, base, register(http))
-        r = submit(http, request_id, "sam@example.com", "pw-sam")
-        assert r.status_code == 400 and "invite code" in r.text
+        r = submit(http, request_id, "sam@example.com", "pw-sam")  # log in, not signed up yet
+        assert r.status_code == 400 and "no account for this Garmin login" in r.text
+        assert f"/signup?request={request_id}" in r.text
         r = submit(http, request_id, "sam@example.com", "pw-sam", "wrong")
         assert r.status_code == 400 and "isn&#x27;t right" in r.text
 
@@ -296,3 +300,53 @@ def test_real_library_login_without_mfa_loads_the_profile(monkeypatch):
     monkeypatch.setattr(Garmin, "_load_profile_and_settings", fake_load)
     garmin, mfa_state = login_module.garmin_login("a@example.com", "pw")
     assert mfa_state is None and garmin.profile_id == 4242
+
+
+def test_login_and_signup_pages_differ(site):
+    base, _ = site
+    with httpx.Client(base_url=base) as http:
+        request_id, _ = start_login(http, base, register(http))
+        login_page = http.get("/login", params={"request": request_id}).text
+        signup_page = http.get("/signup", params={"request": request_id}).text
+    assert 'name="invite"' not in login_page and f"/signup?request={request_id}" in login_page
+    assert 'name="invite"' in signup_page and f"/login?request={request_id}" in signup_page
+
+
+def test_signing_up_with_an_existing_account_just_logs_in(site):
+    base, db = site
+    connect(base, "me@example.com", "pw-me", INVITE)
+    with db() as orm:
+        assert orm.execute(text("SELECT COUNT(*) FROM users")).scalar() == 1
+
+
+def test_wrong_invite_never_reaches_garmin(site, monkeypatch):
+    base, _ = site
+    calls = []
+    monkeypatch.setattr(login_module, "garmin_login", lambda *a: calls.append(a))
+    with httpx.Client(base_url=base) as http:
+        request_id, _ = start_login(http, base, register(http))
+        r = submit(http, request_id, "sam@example.com", "pw-sam", "wrong")
+    assert r.status_code == 400 and calls == []
+
+
+def test_invite_code_lives_in_the_database(site):
+    from garmin_mcp.auth.accounts import seed_invite_code, set_invite_code
+
+    base, db = site
+    set_invite_code(db, "new-code-123")
+    seed_invite_code(db, "from-env")  # an env value never overrides the stored one
+    with httpx.Client(base_url=base) as http:
+        request_id, _ = start_login(http, base, register(http))
+        assert submit(http, request_id, "sam@example.com", "pw-sam", INVITE).status_code == 400
+    connect(base, "sam@example.com", "pw-sam", "new-code-123")
+
+
+def test_empty_invite_closes_signups(site):
+    from garmin_mcp.auth.accounts import set_invite_code
+
+    base, db = site
+    set_invite_code(db, "")
+    with httpx.Client(base_url=base) as http:
+        request_id, _ = start_login(http, base, register(http))
+        r = submit(http, request_id, "sam@example.com", "pw-sam", "")
+    assert r.status_code == 403 and "closed" in r.text
