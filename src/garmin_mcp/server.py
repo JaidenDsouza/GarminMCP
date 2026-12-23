@@ -1,9 +1,13 @@
 """Server entry point."""
 
 import logging
+from urllib.parse import urlparse
 
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse
 
 from .activities import tools as activity_tools
 from . import auth
@@ -62,9 +66,28 @@ def build_server(settings: Settings | None = None) -> MCPServer:
     workout_tools.register(server, settings, session_factory)
     note_tools.register(server, settings, session_factory)
     adherence_tools.register(server, settings, session_factory)
+    if settings.transport == "http":
+
+        @server.custom_route("/health", methods=["GET"], include_in_schema=False)
+        async def health(request: Request) -> PlainTextResponse:
+            return PlainTextResponse("ok")
+
     if provider is not None:
         auth.register(server, settings, session_factory, provider)
     return server
+
+
+def transport_security(settings: Settings) -> TransportSecuritySettings | None:
+    """Public server: only answer requests addressed to our own hostname.
+    (On localhost the SDK already does this itself.)"""
+    if not settings.auth_enabled:
+        return None
+    origin = settings.public_url
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=[urlparse(origin).netloc],
+        allowed_origins=[origin, "https://claude.ai", "https://claude.com"],
+    )
 
 
 def main() -> None:
@@ -72,6 +95,7 @@ def main() -> None:
     settings = load_settings()
     server = build_server(settings)
     if settings.transport == "http":
-        server.run("streamable-http", host=settings.host, port=settings.port)
+        server.run("streamable-http", host=settings.host, port=settings.port,
+                   transport_security=transport_security(settings))
     else:
         server.run("stdio")

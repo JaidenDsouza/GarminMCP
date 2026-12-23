@@ -115,7 +115,12 @@ def notice(message: str, kind: str = "error", link: tuple[str, str] | None = Non
     return f'<p class="{kind}">{html.escape(message)}{extra}</p>'
 
 
-def client_ip(request: Request) -> str:
+def client_ip(request: Request, trust_proxy: bool = False) -> str:
+    """The address to rate-limit. Behind Railway's proxy every connection comes from the
+    proxy, so the real client is in X-Real-IP, which the proxy sets. Without a proxy that
+    header is whatever the client sent, so it is only trusted when configured."""
+    if trust_proxy and (real := request.headers.get("x-real-ip")):
+        return real.strip()
     return request.client.host if request.client else "unknown"
 
 
@@ -130,13 +135,14 @@ class GarminForm:
     session); `show_form(notice, status)` redraws the page the person came from.
     """
 
-    def __init__(self, server: MCPServer):
+    def __init__(self, server: MCPServer, trust_proxy: bool = False):
         self.limiter = RateLimiter()
+        self.trust_proxy = trust_proxy
         self._pending: dict[str, dict[str, Any]] = {}  # in memory: one server process
         server.custom_route("/login/mfa", methods=["POST"], include_in_schema=False)(self._mfa)
 
     def allow(self, request: Request) -> bool:
-        return self.limiter.allow(client_ip(request))
+        return self.limiter.allow(client_ip(request, self.trust_proxy))
 
     async def submit(self, request: Request, email: str, password: str, on_success: OnSuccess,
                      show_form: ShowForm, counted: bool = False) -> Response:

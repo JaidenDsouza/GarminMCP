@@ -15,6 +15,7 @@ from datetime import timezone
 from sqlalchemy import DateTime, Integer, func, insert, select, text
 from sqlalchemy.engine import Engine
 
+from .config import normalize_db_url as normalize_url
 from .db import Base, GarminAccount, User, make_engine
 from .migrate import current, head
 
@@ -23,14 +24,6 @@ NOT_COPIED = {"oauth_clients", "oauth_requests", "oauth_codes", "auth_tokens", "
 
 class CopyError(Exception):
     pass
-
-
-def normalize_url(url: str) -> str:
-    """Railway gives postgresql://...; SQLAlchemy needs the driver named."""
-    for prefix in ("postgres://", "postgresql://"):
-        if url.startswith(prefix):
-            return "postgresql+psycopg://" + url[len(prefix):]
-    return url
 
 
 def _rows(conn, table, rename_local: str | None) -> list[dict]:

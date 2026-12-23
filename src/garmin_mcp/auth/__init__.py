@@ -14,7 +14,7 @@ from .provider import GarminOAuthProvider
 def register(server: MCPServer, settings: Settings, session_factory: sessionmaker,
              provider: GarminOAuthProvider) -> None:
     seed_invite_code(session_factory, settings.invite_code)
-    form = GarminForm(server)
+    form = GarminForm(server, settings.trust_proxy)
     access = GarminAccess(session_factory, settings.token_key)
     login.register(server, settings, session_factory, provider, form, access)
     admin.register(server, settings, session_factory, form, access)
