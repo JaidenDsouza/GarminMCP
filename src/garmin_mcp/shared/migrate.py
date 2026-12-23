@@ -108,3 +108,7 @@ def main() -> None:
         print("Database already up to date.")
     else:
         print(f"Database migrated: {before or ('empty' if was_empty else 'not versioned yet')} -> {after}.")
+
+
+if __name__ == "__main__":
+    main()

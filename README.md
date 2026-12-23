@@ -88,9 +88,9 @@ Built for Railway, but any host that runs a Python web service with Postgres wor
 | `DATABASE_URL` | set by Railway's Postgres (or use `GARMIN_MCP_DB_URL`) |
 | `PORT` | set by Railway |
 
-- **Pre-deploy command:** `garmin-mcp-migrate` (runs before each deploy; a failed
-  migration stops the deploy and the old version keeps running).
-- **Start command:** `garmin-mcp`
+- **Pre-deploy command:** `python -m garmin_mcp.shared.migrate` (runs before each
+  deploy; a failed migration stops the deploy and the old version keeps running).
+- **Start command:** `python -m garmin_mcp`
 - **Health check:** `/health`
 - **One replica.** The per-user Garmin lock and the login rate limit live in memory.
 
