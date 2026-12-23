@@ -39,7 +39,12 @@ def garmin_login(email: str, password: str) -> tuple[Any, Any]:
     """Log in to Garmin. Returns (client, None), or (client, state) if Garmin wants an MFA code."""
     garmin = Garmin(email=email, password=password, return_on_mfa=True)
     status, state = garmin.login()
-    return garmin, (state if status == "needs_mfa" else None)
+    if status == "needs_mfa":
+        return garmin, state
+    # With return_on_mfa the library returns before loading the profile even when
+    # no MFA was needed; resume_login() loads it in the MFA case.
+    garmin._load_profile_and_settings()
+    return garmin, None
 
 
 def garmin_resume(garmin: Any, state: Any, code: str) -> None:

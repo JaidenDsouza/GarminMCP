@@ -280,3 +280,19 @@ def test_mfa_needs_a_second_step(site, monkeypatch):
         get_tokens(http, base, client_id, code, verifier)
         again = http.post("/login/mfa", data={"pending": pending, "code": "123456"})
         assert again.status_code == 400  # a pending MFA login works once
+
+
+def test_real_library_login_without_mfa_loads_the_profile(monkeypatch):
+    """The library skips loading the profile when return_on_mfa is set; we must load it."""
+    from garminconnect import Garmin
+
+    def fake_client_login(self, username, password, **kw):
+        return None, None
+
+    def fake_load(self):
+        self.profile_id, self.full_name = 4242, "Real"
+
+    monkeypatch.setattr(type(Garmin().client), "login", fake_client_login)
+    monkeypatch.setattr(Garmin, "_load_profile_and_settings", fake_load)
+    garmin, mfa_state = login_module.garmin_login("a@example.com", "pw")
+    assert mfa_state is None and garmin.profile_id == 4242
