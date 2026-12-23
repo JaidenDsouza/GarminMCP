@@ -62,7 +62,8 @@ def test_the_server_never_changes_the_schema(tmp_path, monkeypatch):
 
 
 def test_migrate_command(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("GARMIN_MCP_HOME", str(tmp_path))
+    monkeypatch.setenv("GARMIN_MCP_HOME", str(tmp_path / "not-created-yet"))
+    monkeypatch.setattr("sys.argv", ["garmin-mcp-migrate"])
     migrate.main()
     assert "migrated: empty -> " in capsys.readouterr().out
     migrate.main()

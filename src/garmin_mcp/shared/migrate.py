@@ -71,11 +71,33 @@ def _legacy_upgrade(conn) -> None:
     Base.metadata.create_all(conn)
 
 
+def new_revision(message: str) -> None:
+    """Draft a migration: compare the models with a scratch database at the newest version."""
+    from sqlalchemy import create_engine
+
+    engine = create_engine("sqlite://")
+    upgrade(engine)
+    with engine.begin() as conn:
+        number = f"{int(head()) + 1:04d}"
+        command.revision(_config(conn), message=message, autogenerate=True, rev_id=number)
+
+
 def main() -> None:
+    import argparse
+
     from .config import load_settings
     from .db import make_engine
 
+    parser = argparse.ArgumentParser(description="Bring the database up to date.")
+    parser.add_argument("--new", metavar="MESSAGE", help="draft a new migration from changes in db.py (developers)")
+    args = parser.parse_args()
+    if args.new:
+        new_revision(args.new)
+        print("Drafted. Review the new file in src/garmin_mcp/migrations/versions/ before committing.")
+        return
+
     settings = load_settings()
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
     engine = make_engine(settings.database_url)
     with engine.connect() as conn:
         was_empty = not current_tables(conn)
