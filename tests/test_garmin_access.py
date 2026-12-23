@@ -13,7 +13,7 @@ from garminconnect.exceptions import (
 from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
 
-from garmin_mcp.server import build_server
+from conftest import build_test_server
 from garmin_mcp.shared import garmin_client
 from garmin_mcp.shared.crypto import new_key
 from garmin_mcp.shared.db import GarminAccount, User, init_db, make_engine
@@ -247,7 +247,7 @@ def test_different_users_do_not_wait_for_each_other(factory, users):
 def server(tmp_path, monkeypatch):
     monkeypatch.setenv("GARMIN_MCP_HOME", str(tmp_path))
     monkeypatch.setenv("GARMIN_MCP_TOKEN_KEY", KEY)
-    srv = build_server()
+    srv = build_test_server()
     db = init_db(make_engine(f"sqlite:///{tmp_path / 'garmin_mcp.db'}"))
     connect(db, current_user_id(db))
     return srv, db

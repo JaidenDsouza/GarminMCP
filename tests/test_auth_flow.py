@@ -16,10 +16,10 @@ import pytest
 import uvicorn
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 from garmin_mcp.auth import forms as login_module
-from garmin_mcp.server import build_server
+from conftest import build_test_server
 from garmin_mcp.shared.config import load_settings
 from garmin_mcp.shared.crypto import new_key
 from garmin_mcp.shared.db import GarminAccount, Session, User, init_db, make_engine
@@ -78,7 +78,7 @@ def site(tmp_path, monkeypatch):
                  "GARMIN_MCP_ADMIN_PROFILE_ID": str(ADMIN_PROFILE), "GARMIN_MCP_TOKEN_KEY": new_key()}.items():
         monkeypatch.setenv(k, v)
     monkeypatch.setattr(login_module, "garmin_login", fake_garmin_login)
-    server = build_server(load_settings())
+    server = build_test_server(load_settings())
     db = init_db(make_engine(f"sqlite:///{tmp_path / 'garmin_mcp.db'}"))
 
     # The existing local user (all the data so far) already has the admin's Garmin account.
@@ -263,7 +263,7 @@ def test_password_is_not_stored_anywhere(site):
     base, db = site
     connect(base, "sam@example.com", "pw-sam", INVITE)
     with db() as orm:
-        tables = [r[0] for r in orm.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))]
+        tables = inspect(orm.get_bind()).get_table_names()
         dump = " ".join(str(v) for t in tables for row in orm.execute(text(f"SELECT * FROM {t}")) for v in row)
     assert "pw-sam" not in dump
 

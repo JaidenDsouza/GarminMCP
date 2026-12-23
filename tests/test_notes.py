@@ -7,7 +7,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from sqlalchemy import inspect, text
 
 from garmin_mcp.notes import service
-from garmin_mcp.server import build_server
+from conftest import build_test_server, sqlite_only
 from garmin_mcp.shared.db import Session, init_db, make_engine
 from garmin_mcp.workouts.service import create_workout
 
@@ -99,6 +99,7 @@ OLD_NOTES = """CREATE TABLE athlete_notes (id INTEGER PRIMARY KEY, user_id INTEG
     valid_to DATE, created_at DATETIME, updated_at DATETIME)"""
 
 
+@sqlite_only
 def test_empty_old_notes_table_is_replaced(tmp_path):
     engine = make_engine(f"sqlite:///{tmp_path / 'db.sqlite'}")
     with engine.begin() as c:
@@ -108,6 +109,7 @@ def test_empty_old_notes_table_is_replaced(tmp_path):
         "id", "user_id", "type", "text", "created_at"}
 
 
+@sqlite_only
 def test_old_notes_table_with_data_is_never_dropped(tmp_path):
     engine = make_engine(f"sqlite:///{tmp_path / 'db.sqlite'}")
     with engine.begin() as c:
@@ -120,7 +122,7 @@ def test_old_notes_table_with_data_is_never_dropped(tmp_path):
 @pytest.fixture
 def server(tmp_path, monkeypatch):
     monkeypatch.setenv("GARMIN_MCP_HOME", str(tmp_path))
-    return build_server()
+    return build_test_server()
 
 
 def call(server, name, args):

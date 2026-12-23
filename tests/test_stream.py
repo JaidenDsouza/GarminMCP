@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from garmin_mcp.activities.stream import bins_view, compute_bins, trim_stream
 from garmin_mcp.activities.sync import BACKFILL_PER_SYNC, sync_activities
-from garmin_mcp.server import build_server
+from conftest import build_test_server
 from garmin_mcp.shared.db import Session, make_engine
 from garmin_mcp.shared.users import current_user_id
 
@@ -180,7 +180,7 @@ def test_backfill_is_limited_per_sync_and_newest_first(two_users):
 @pytest.fixture
 def server(tmp_path, monkeypatch):
     monkeypatch.setenv("GARMIN_MCP_HOME", str(tmp_path))
-    srv = build_server()
+    srv = build_test_server()
     factory = sessionmaker(make_engine(f"sqlite:///{tmp_path / 'garmin_mcp.db'}"))
     uid = current_user_id(factory)
     laps = [lap(1, 0, "ACTIVE", 120, 30, 160), lap(2, 1, "RECOVERY", 60, 30, 140)]

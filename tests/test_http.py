@@ -10,7 +10,7 @@ import uvicorn
 from mcp import Client
 from sqlalchemy.orm import sessionmaker
 
-from garmin_mcp.server import build_server
+from conftest import build_test_server
 from garmin_mcp.shared.config import load_settings
 from garmin_mcp.shared.db import Session, make_engine
 from garmin_mcp.shared.users import current_user_id
@@ -52,7 +52,7 @@ def _free_port() -> int:
 def http_url(tmp_path, monkeypatch):
     """A real HTTP server in a background thread, with one stored run."""
     monkeypatch.setenv("GARMIN_MCP_HOME", str(tmp_path))
-    server = build_server()
+    server = build_test_server()
     factory = sessionmaker(make_engine(f"sqlite:///{tmp_path / 'garmin_mcp.db'}"))
     uid = current_user_id(factory)
     t = datetime(2026, 11, 13, 18, 0)

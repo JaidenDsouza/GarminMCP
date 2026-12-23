@@ -6,7 +6,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from sqlalchemy.orm import sessionmaker
 
-from garmin_mcp.server import build_server
+from conftest import build_test_server
 from garmin_mcp.shared.db import Session, make_engine
 from garmin_mcp.shared.users import current_user_id
 
@@ -14,7 +14,7 @@ from garmin_mcp.shared.users import current_user_id
 @pytest.fixture
 def server(tmp_path, monkeypatch):
     monkeypatch.setenv("GARMIN_MCP_HOME", str(tmp_path))
-    srv = build_server()
+    srv = build_test_server()
     factory = sessionmaker(make_engine(f"sqlite:///{tmp_path / 'garmin_mcp.db'}"))
     uid = current_user_id(factory)
     runs = [(101, "2026-10-17 16:39", "Intervals"), (102, "2026-10-17 17:36", "Shakeout"),

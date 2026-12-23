@@ -8,7 +8,7 @@ from garminconnect import Garmin
 
 from .shared.config import load_settings
 from .shared.crypto import new_key
-from .shared.db import init_db, make_engine
+from .shared.db import make_engine, session_factory as open_db
 from .shared.garmin_client import GarminAccess
 from .shared.users import current_user_id
 
@@ -32,7 +32,7 @@ def main() -> None:
     garmin.login()
 
     settings.data_dir.mkdir(parents=True, exist_ok=True)
-    session_factory = init_db(make_engine(settings.database_url))
+    session_factory = open_db(make_engine(settings.database_url))
     GarminAccess(session_factory, settings.token_key).save_login(current_user_id(session_factory), garmin)
     print(f"Logged in as {garmin.get_full_name()}. Tokens saved, encrypted, in the database.")
     if OLD_TOKEN_DIR.exists():

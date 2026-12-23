@@ -11,7 +11,7 @@ from garmin_mcp.activities.sync import sync_activities
 from garmin_mcp.adherence.compare import by_watch_index, compare
 from garmin_mcp.adherence.link import auto_link, link_run
 from garmin_mcp.adherence.status import needs_decision, recent_structured, statuses, week_adherence
-from garmin_mcp.server import build_server
+from conftest import build_test_server
 from garmin_mcp.shared.db import Session, Workout, make_engine
 from garmin_mcp.shared.sync_state import mark_synced
 from garmin_mcp.shared.users import current_user_id
@@ -250,7 +250,7 @@ def test_runs_synced_before_workout_ids_are_filled_once(db):
 @pytest.fixture
 def server(tmp_path, monkeypatch):
     monkeypatch.setenv("GARMIN_MCP_HOME", str(tmp_path))
-    srv = build_server()
+    srv = build_test_server()
     factory = sessionmaker(make_engine(f"sqlite:///{tmp_path / 'garmin_mcp.db'}"))
     from garmin_mcp.shared.scoped import UserScopedDB
     db = UserScopedDB(factory(), current_user_id(factory))

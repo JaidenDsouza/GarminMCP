@@ -4,6 +4,7 @@ from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     Date,
     DateTime,
@@ -15,8 +16,6 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
     event,
-    inspect,
-    text,
 )
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
@@ -83,7 +82,7 @@ class AuthToken(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     scopes: Mapped[list] = mapped_column(JSON)
     resource: Mapped[str | None] = mapped_column(String(500))
-    expires_at: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -126,8 +125,8 @@ class Workout(Base):
     total_distance_m: Mapped[float | None] = mapped_column(Float)  # distance steps only
     distance_is_partial: Mapped[bool | None] = mapped_column(Boolean, default=False)
     steps: Mapped[list] = mapped_column(JSON)  # our step format, see workouts/format.py
-    garmin_workout_id: Mapped[int | None] = mapped_column(Integer)  # kept after cleanup, for linking runs
-    garmin_schedule_id: Mapped[int | None] = mapped_column(Integer)
+    garmin_workout_id: Mapped[int | None] = mapped_column(BigInteger)  # kept after cleanup, for linking runs
+    garmin_schedule_id: Mapped[int | None] = mapped_column(BigInteger)
     # pending (not on Garmin) / pushed / failed (last Garmin call failed) / removed (cleaned up)
     garmin_status: Mapped[str] = mapped_column(String(20), default="pending")
     garmin_error: Mapped[str | None] = mapped_column(Text)
@@ -146,8 +145,8 @@ class Session(Base):
     workout_id: Mapped[int | None] = mapped_column(ForeignKey("workouts.id"))
     # garmin / date (linked at sync) or manual (link_run; workout_id None = not a planned run)
     link_source: Mapped[str | None] = mapped_column(String(10))
-    garmin_activity_id: Mapped[int] = mapped_column(Integer)
-    garmin_workout_id: Mapped[int | None] = mapped_column(Integer)  # workout started on the watch
+    garmin_activity_id: Mapped[int] = mapped_column(BigInteger)
+    garmin_workout_id: Mapped[int | None] = mapped_column(BigInteger)  # workout started on the watch
     name: Mapped[str | None] = mapped_column(String(200))
     activity_type: Mapped[str] = mapped_column(String(50))
     start_time_local: Mapped[datetime] = mapped_column(DateTime)
@@ -188,7 +187,7 @@ class GarminAccount(Base):
     __tablename__ = "garmin_accounts"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
-    garmin_profile_id: Mapped[int | None] = mapped_column(Integer)
+    garmin_profile_id: Mapped[int | None] = mapped_column(BigInteger)
     tokens_encrypted: Mapped[str | None] = mapped_column(Text)  # Fernet; None after a dead login
     status: Mapped[str] = mapped_column(String(20), default="active")  # active / needs_login
     last_error: Mapped[str | None] = mapped_column(Text)
@@ -205,7 +204,7 @@ class SyncState(Base):
 
 def make_engine(database_url: str) -> Engine:
     engine = create_engine(database_url)
-    if database_url.startswith("sqlite"):
+    if engine.dialect.name == "sqlite":
         # SQLite doesn't enforce foreign keys by default.
         @event.listens_for(engine, "connect")
         def _fk_on(dbapi_conn, _):
@@ -214,40 +213,14 @@ def make_engine(database_url: str) -> Engine:
     return engine
 
 
-def _add_missing_columns(engine: Engine) -> None:
-    """Minimal migration: add new nullable columns to existing tables.
-
-    create_all() only creates missing tables, never alters existing ones.
-    """
-    existing_tables = set(inspect(engine).get_table_names())
-    with engine.begin() as conn:
-        for table in Base.metadata.sorted_tables:
-            if table.name not in existing_tables:
-                continue
-            have = {c["name"] for c in inspect(conn).get_columns(table.name)}
-            for col in table.columns:
-                if col.name not in have:
-                    if not col.nullable:
-                        raise RuntimeError(f"Cannot auto-add NOT NULL column {table.name}.{col.name}")
-                    col_type = col.type.compile(dialect=engine.dialect)
-                    conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN "{col.name}" {col_type}'))
-
-
-def _replace_old_notes_table(engine: Engine) -> None:
-    """athlete_notes was redesigned (type + text). Replace the old table only if empty."""
-    if "athlete_notes" not in inspect(engine).get_table_names():
-        return
-    columns = {c["name"] for c in inspect(engine).get_columns("athlete_notes")}
-    if "type" in columns:
-        return
-    with engine.begin() as conn:
-        if conn.execute(text("SELECT COUNT(*) FROM athlete_notes")).scalar():
-            raise RuntimeError("athlete_notes has rows in the old format; migrate them by hand.")
-        conn.execute(text("DROP TABLE athlete_notes"))
+def session_factory(engine: Engine) -> sessionmaker:
+    """Open the database. It must already be migrated (`garmin-mcp-migrate`)."""
+    return sessionmaker(engine, expire_on_commit=False)
 
 
 def init_db(engine: Engine) -> sessionmaker:
-    _replace_old_notes_table(engine)
-    _add_missing_columns(engine)
-    Base.metadata.create_all(engine)
-    return sessionmaker(engine, expire_on_commit=False)
+    """Migrate, then open. For tests and the migrate command; the server uses session_factory()."""
+    from .migrate import upgrade
+
+    upgrade(engine)
+    return session_factory(engine)

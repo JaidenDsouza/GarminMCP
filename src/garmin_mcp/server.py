@@ -13,7 +13,7 @@ from .notes import tools as note_tools
 from .workouts import tools as workout_tools
 from .shared.call_log import log_tool_calls
 from .shared.config import Settings, load_settings
-from .shared.db import init_db, make_engine
+from .shared.db import make_engine, session_factory as open_db
 from .shared.users import require_auth
 
 INSTRUCTIONS = """You are connected to the athlete's Garmin running data and coaching memory.
@@ -36,7 +36,7 @@ ask the athlete which workout the run was, then call link_run."""
 def build_server(settings: Settings | None = None) -> MCPServer:
     settings = settings or load_settings()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
-    session_factory = init_db(make_engine(settings.database_url))
+    session_factory = open_db(make_engine(settings.database_url))
 
     auth_kwargs, provider = {}, None
     if settings.auth_enabled:

@@ -6,7 +6,7 @@ import pytest
 from garminconnect.exceptions import GarminConnectConnectionError, GarminConnectNotFoundError
 from mcp.server.mcpserver.exceptions import ToolError
 
-from garmin_mcp.server import build_server
+from conftest import build_test_server
 from garmin_mcp.shared.db import Plan, Workout
 from garmin_mcp.workouts import service
 from garmin_mcp.workouts.format import describe, total_distance, validate_steps
@@ -344,7 +344,7 @@ def test_delete_pending_workout_never_logs_in(db):
 @pytest.fixture
 def server(tmp_path, monkeypatch):
     monkeypatch.setenv("GARMIN_MCP_HOME", str(tmp_path))
-    return build_server()
+    return build_test_server()
 
 
 def call(server, name, args):
