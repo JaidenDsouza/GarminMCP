@@ -20,6 +20,7 @@ dependencies = [
 garmin-mcp = "garmin_mcp:main"
 garmin-mcp-login = "garmin_mcp.login:main"
 garmin-mcp-migrate = "garmin_mcp.shared.migrate:main"
+garmin-mcp-copy-db = "garmin_mcp.shared.copy_db:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]

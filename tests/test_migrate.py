@@ -64,7 +64,7 @@ def test_the_server_never_changes_the_schema(tmp_path, monkeypatch):
 def test_migrate_command(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("GARMIN_MCP_HOME", str(tmp_path))
     migrate.main()
-    assert "migrated: not versioned yet -> " in capsys.readouterr().out
+    assert "migrated: empty -> " in capsys.readouterr().out
     migrate.main()
     assert "already up to date" in capsys.readouterr().out
     build_test_server()  # and the server opens it

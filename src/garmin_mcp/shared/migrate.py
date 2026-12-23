@@ -77,7 +77,12 @@ def main() -> None:
 
     settings = load_settings()
     engine = make_engine(settings.database_url)
+    with engine.connect() as conn:
+        was_empty = not current_tables(conn)
     before = current(engine)
     upgrade(engine)
     after = current(engine)
-    print("Database already up to date." if before == after else f"Database migrated: {before or 'not versioned yet'} -> {after}.")
+    if before == after:
+        print("Database already up to date.")
+    else:
+        print(f"Database migrated: {before or ('empty' if was_empty else 'not versioned yet')} -> {after}.")
