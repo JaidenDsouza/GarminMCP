@@ -71,3 +71,33 @@ def test_local_server_has_no_extra_host_rules(monkeypatch, tmp_path):
     monkeypatch.setenv("GARMIN_MCP_HOME", str(tmp_path))
     monkeypatch.setenv("GARMIN_MCP_TRANSPORT", "http")
     assert transport_security(load_settings()) is None  # the SDK's own localhost rules apply
+
+
+def test_listening_on_ipv6_also_accepts_ipv4(monkeypatch, tmp_path):
+    import socket
+    import threading
+    import time
+
+    import httpx
+
+    from garmin_mcp.server import http_server
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    public_env(monkeypatch, tmp_path, GARMIN_MCP_HOST="::", PORT=str(port),
+               GARMIN_MCP_PUBLIC_URL=f"http://localhost:{port}")
+    settings = load_settings()
+    web, sockets = http_server(build_test_server(settings), settings)
+    thread = threading.Thread(target=web.run, kwargs={"sockets": sockets}, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not web.started:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    try:
+        assert httpx.get(f"http://127.0.0.1:{port}/health").text == "ok"  # IPv4
+        assert httpx.get(f"http://[::1]:{port}/health").text == "ok"  # IPv6
+    finally:
+        web.should_exit = True
+        thread.join(5)

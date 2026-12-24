@@ -1,8 +1,10 @@
 """Server entry point."""
 
 import logging
+import socket
 from urllib.parse import urlparse
 
+import uvicorn
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
@@ -90,12 +92,31 @@ def transport_security(settings: Settings) -> TransportSecuritySettings | None:
     )
 
 
+def listening_socket(host: str, port: int) -> socket.socket | None:
+    """For "::", one socket for IPv6 *and* IPv4. Python's asyncio would make it IPv6-only,
+    and Railway's health check and proxy may connect over either."""
+    if host != "::":
+        return None  # uvicorn opens it
+    sock = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+    sock.bind(("::", port))
+    return sock
+
+
+def http_server(server: MCPServer, settings: Settings) -> tuple[uvicorn.Server, list[socket.socket] | None]:
+    app = server.streamable_http_app(transport_security=transport_security(settings), host=settings.host)
+    web = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port, log_level="info"))
+    sock = listening_socket(settings.host, settings.port)
+    return web, [sock] if sock else None
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(name)s %(levelname)s %(message)s")
     settings = load_settings()
     server = build_server(settings)
     if settings.transport == "http":
-        server.run("streamable-http", host=settings.host, port=settings.port,
-                   transport_security=transport_security(settings))
+        web, sockets = http_server(server, settings)
+        web.run(sockets=sockets)
     else:
         server.run("stdio")

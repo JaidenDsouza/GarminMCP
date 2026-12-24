@@ -79,7 +79,7 @@ Built for Railway, but any host that runs a Python web service with Postgres wor
 | Variable | Value |
 |---|---|
 | `GARMIN_MCP_TRANSPORT` | `http` |
-| `GARMIN_MCP_HOST` | `0.0.0.0` |
+| `GARMIN_MCP_HOST` | `::` (IPv6 and IPv4; Railway's health check uses IPv6) |
 | `GARMIN_MCP_PUBLIC_URL` | the public https address, e.g. `https://garmin.example.com` |
 | `GARMIN_MCP_TOKEN_KEY` | a new key, only on the server |
 | `GARMIN_MCP_ADMIN_PROFILE_ID` | your Garmin profile id (gives you `/admin`) |
