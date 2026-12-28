@@ -31,20 +31,26 @@ SESSION_TTL_S = 12 * 60 * 60
 MIN_INVITE_LEN = 6
 
 LOGIN_FORM = """{error}
-<p>Log in with the admin's Garmin account.</p>
-<form method="post" action="/admin/login">
- <label>Garmin email <input name="email" type="email" autocomplete="username" required value="{email}"></label>
- <label>Garmin password <input name="password" type="password" autocomplete="current-password" required></label>
+<p class="lead">Sign in with the admin's Garmin account.</p>
+<form method="post" action="/admin/login" data-busy="Signing in to Garmin…">
+ <label for="email">Garmin email</label>
+ <input id="email" name="email" type="email" autocomplete="username" required value="{email}">
+ <label for="password">Garmin password</label>
+ <div class="field">
+  <input id="password" name="password" type="password" autocomplete="current-password" required>
+  <button type="button" class="toggle" data-toggle="password">Show</button>
+ </div>
  <button type="submit">Log in</button>
 </form>"""
 
 CONFIRM = """<p>Remove <strong>{name}</strong> and all their data: runs, plans, workouts,
-notes and their Garmin login? They are logged out of Claude straight away. This can't be undone.</p>
+notes and their Garmin login? They are signed out of every connected app straight away.
+This can't be undone.</p>
 <form method="post" action="/admin/remove">
  <input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="user" value="{user_id}">
  <button type="submit" class="danger">Remove {name}</button>
 </form>
-<p><a href="/admin">Cancel</a></p>"""
+<form method="get" action="/admin"><button type="submit" class="secondary">Cancel</button></form>"""
 
 
 def _hash(token: str) -> str:
@@ -64,7 +70,7 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
     secure = bool(settings.public_url and settings.public_url.startswith("https://"))
 
     def login_page(error: str = "", email: str = "", status: int = 200) -> Response:
-        return page("GarminMCP admin", LOGIN_FORM.format(error=error, email=html.escape(email)), status)
+        return page("Admin", LOGIN_FORM.format(error=error, email=html.escape(email)), status)
 
     def current(request: Request) -> AdminSession | None:
         token = request.cookies.get(COOKIE)
@@ -98,7 +104,7 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
             name = html.escape(u.name) + (" <span class='hint'>(admin)</span>" if u.is_admin else "")
             action = "" if u.id == session.user_id else (
                 f'<form method="get" action="/admin/remove" class="inline">'
-                f'<input type="hidden" name="user" value="{u.id}"><button>Remove</button></form>')
+                f'<input type="hidden" name="user" value="{u.id}"><button class="secondary">Remove</button></form>')
             rows.append(f"<tr><td>{name}</td><td>{_when(u.created_at)[:10]}</td>"
                         f"<td>{html.escape(garmin.get(u.id, 'not connected'))}</td>"
                         f"<td>{_when(last_used.get(u.id))}</td><td>{action}</td></tr>")
@@ -107,15 +113,15 @@ def register(server: MCPServer, settings: Settings, session_factory: sessionmake
 <h2>Invite code</h2>
 <p>Current: {current_code}</p>
 <form method="post" action="/admin/invite">{csrf}
- <label>New code <span class="hint">(at least {MIN_INVITE_LEN} characters; leave empty to close sign-ups)</span>
-  <input name="code" autocomplete="off"></label>
+ <label for="code">New code <span class="hint">at least {MIN_INVITE_LEN} characters, or empty to close sign-ups</span></label>
+ <input id="code" name="code" autocomplete="off">
  <button type="submit">Save invite code</button>
 </form>
 <h2>People</h2>
 <table><tr><th>Name</th><th>Joined</th><th>Garmin</th><th>Last connected</th><th></th></tr>
 {''.join(rows)}</table>
-<form method="post" action="/admin/logout">{csrf}<button type="submit">Log out</button></form>"""
-        return page("GarminMCP admin", body, status, wide=True)
+<form method="post" action="/admin/logout">{csrf}<button type="submit" class="secondary">Log out</button></form>"""
+        return page("Admin", body, status, wide=True)
 
     @server.custom_route("/admin", methods=["GET"], include_in_schema=False)
     async def admin_home(request: Request) -> Response:

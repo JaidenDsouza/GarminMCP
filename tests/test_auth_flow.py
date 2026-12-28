@@ -350,3 +350,15 @@ def test_empty_invite_closes_signups(site):
         request_id, _ = start_login(http, base, register(http))
         r = submit(http, request_id, "sam@example.com", "pw-sam", "")
     assert r.status_code == 403 and "closed" in r.text
+
+
+def test_pages_name_no_particular_assistant_and_lock_down_the_browser(site):
+    base, _ = site
+    with httpx.Client(base_url=base) as http:
+        request_id, _ = start_login(http, base, register(http))
+        for path in ("/login", "/signup"):
+            r = http.get(path, params={"request": request_id})
+            assert "Claude" not in r.text and "independent project" in r.text
+            csp = r.headers["content-security-policy"]
+            assert "default-src 'none'" in csp and "frame-ancestors 'none'" in csp
+            assert r.headers["x-frame-options"] == "DENY"

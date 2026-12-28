@@ -2,7 +2,7 @@
 
 An account is a Garmin account (matched by Garmin profile id). Sign up also needs
 the invite code. After either, the Garmin tokens are saved encrypted, a one-time
-code is issued and the browser goes back to the app (Claude), which exchanges it
+code is issued and the browser goes back to the MCP client, which exchanges it
 for our tokens.
 """
 
@@ -21,41 +21,50 @@ from .accounts import NoAccount, NoProfile, invite_code, invite_ok, record_login
 from .forms import TOO_MANY, GarminForm, notice, page
 from .provider import GarminOAuthProvider, LoginExpired
 
-TITLES = {"login": "Log in with Garmin", "signup": "Sign up with Garmin"}
+TITLE = "Connect your Garmin account"
 
-FORM = """{error}
-<p>Your coach in Claude will read your runs and can send workouts to your watch.
-Your Garmin password is sent to Garmin once and never stored.</p>
-<form method="post" action="/{mode}">
+FORM = """{tabs}
+<p class="lead">This connects your Garmin account to your AI assistant. It can then look
+at your runs, help plan your training and send workouts to your watch.</p>
+{error}
+<form method="post" action="/{mode}" data-busy="Signing in to Garmin…">
  <input type="hidden" name="request" value="{request}">
- <label>Garmin email <input name="email" type="email" autocomplete="username" required value="{email}"></label>
- <label>Garmin password <input name="password" type="password" autocomplete="current-password" required></label>
+ <label for="email">Garmin email</label>
+ <input id="email" name="email" type="email" autocomplete="username" required value="{email}"{autofocus}>
+ <label for="password">Garmin password</label>
+ <div class="field">
+  <input id="password" name="password" type="password" autocomplete="current-password" required>
+  <button type="button" class="toggle" data-toggle="password">Show</button>
+ </div>
  {invite_field}
  <button type="submit">{button}</button>
 </form>
-<p class="hint">{switch}</p>"""
+<p class="fine">Your password is sent to Garmin to sign you in and is never stored here.</p>"""
 
-INVITE_FIELD = """<label>Invite code <input name="invite" autocomplete="off" required value="{invite}"></label>"""
+INVITE_FIELD = """<label for="invite">Invite code</label>
+ <input id="invite" name="invite" autocomplete="off" required value="{invite}">"""
+
+TABS = """<nav class="tabs">
+ <a href="/login?request={rid}"{login_active}>Log in</a>
+ <a href="/signup?request={rid}"{signup_active}>Sign up</a>
+</nav>"""
 
 
 def form_page(mode: str, request_id: str, email: str = "", invite: str = "", error: str = "",
               status: int = 200) -> Response:
     rid = html.escape(request_id)
-    if mode == "signup":
-        invite_field = INVITE_FIELD.format(invite=html.escape(invite))
-        switch = f'Already signed up? <a href="/login?request={rid}">Log in</a>'
-        button = "Sign up"
-    else:
-        invite_field = ""
-        switch = f'New here? <a href="/signup?request={rid}">Sign up with your invite code</a>'
-        button = "Log in"
-    body = FORM.format(error=error, mode=mode, request=rid, email=html.escape(email),
-                       invite_field=invite_field, button=button, switch=switch)
-    return page(TITLES[mode], body, status)
+    active = ' class="active" aria-current="page"'
+    tabs = TABS.format(rid=rid, login_active=active if mode == "login" else "",
+                       signup_active=active if mode == "signup" else "")
+    invite_field = INVITE_FIELD.format(invite=html.escape(invite)) if mode == "signup" else ""
+    body = FORM.format(tabs=tabs, error=error, mode=mode, request=rid, email=html.escape(email),
+                       autofocus="" if email else " autofocus", invite_field=invite_field,
+                       button="Sign up" if mode == "signup" else "Log in")
+    return page(TITLE, body, status)
 
 
 def expired() -> Response:
-    return page("Login expired", notice("This login link has expired. Go back to Claude and connect again."), 400)
+    return page("Login expired", notice("This login link has expired. Go back to your app and connect again."), 400)
 
 
 def register(server: MCPServer, settings: Settings, session_factory: sessionmaker,
