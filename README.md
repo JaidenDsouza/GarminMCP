@@ -1,133 +1,117 @@
 # GarminMCP
 
-An [MCP](https://modelcontextprotocol.io) server that lets Claude act as a running
-coach using your Garmin Connect data. Claude can sync your runs, look at laps, heart
-rate and pace in 30-second slices, plan training weeks, push structured workouts to
-your watch, compare what you planned with what you ran, and keep notes about you
-between conversations.
+GarminMCP is a [Model Context Protocol](https://modelcontextprotocol.io) server that
+connects an AI assistant to your Garmin Connect account so it can coach your running.
+It works with any MCP client: Claude, ChatGPT, Cursor, or anything else that speaks MCP.
 
-It runs two ways:
+A coach needs to see what you actually ran, know what you were supposed to run, and
+remember what you told them last week. The server gives the assistant all three. It
+syncs your runs from Garmin, keeps a training plan, sends structured workouts to your
+watch, compares each run against its workout, and stores notes about your goals and
+injuries between conversations.
 
-- **On your own computer** (stdio): Claude Desktop starts it; your data stays in a
-  SQLite file on your machine.
-- **Hosted** (HTTP + OAuth): one server for a few invited people, added in Claude as a
-  connector. Each person logs in with their Garmin account.
+A typical week looks like this:
+
+- "How did this morning's intervals go?" The assistant syncs the run, checks each rep's
+  pace and heart rate against the plan, and points out where you faded.
+- "Plan next week. I've got a half marathon in six weeks and my left calf is tight."
+  It saves the injury as a note, writes the week, and pushes the workouts to your watch.
+- Next week it starts from that note and what you actually ran, not from scratch.
+
+## Tools
+
+**Runs**
+
+| Tool | What it does |
+|---|---|
+| `sync_activities` | Pulls new runs from Garmin Connect, with laps, metrics and weather |
+| `list_sessions` | One-line summaries of runs in a date range, newest first |
+| `get_session` | One run in detail: each interval or lap, pace, heart rate, drift |
+| `get_session_bins` | Heart rate and pace in 30-second slices inside each interval |
+| `log_session_feedback` | Saves how a run felt (effort, notes) and the coach's assessment |
+
+**Plans and workouts**
+
+| Tool | What it does |
+|---|---|
+| `get_plan` | A week's plan (Monday to Sunday) and how each workout went |
+| `save_plan` | Creates a week or updates its summary |
+| `create_workout` | Adds a structured workout: warm-up, intervals, repeats, cool-down, pace or heart rate targets |
+| `update_workout` | Changes a workout; if it's already on the watch, the change is sent to Garmin too |
+| `delete_workout` | Removes a workout, also from Garmin |
+| `push_workout` | Uploads a workout to Garmin and schedules it, so it syncs to the watch |
+| `link_run` | Records which planned workout a run was, when that can't be worked out automatically |
+
+**Notes about the athlete**
+
+| Tool | What it does |
+|---|---|
+| `get_athlete_summary` | Current goal, injuries, constraints and preferences, plus recent weeks of training and how closely the plan was followed |
+| `save_note` | Records something the athlete said (goal, injury, constraint, preference) |
+| `list_notes` | History of notes, e.g. how an injury has changed over time |
+
+Runs are matched to planned workouts automatically when the watch recorded the workout,
+or when there's only one run that day. Each workout then shows as done, missed,
+upcoming or waiting for a sync.
 
 ## How it works
 
-- 15 MCP tools over a SQLAlchemy database (SQLite locally, Postgres when hosted).
-  Every query goes through a per-user wrapper, so one user can't read another's rows.
-- Garmin access uses the unofficial [`garminconnect`](https://github.com/cyberjunky/python-garminconnect)
-  library. Your password is sent to Garmin once and never stored; the login tokens are
-  stored encrypted (Fernet) with a key kept outside the database.
-- Hosted mode is its own OAuth 2.1 authorization server (PKCE, dynamic client
-  registration, 1-hour access tokens, rotating 30-day refresh tokens, stored hashed).
-  The login page is a Garmin login; new accounts also need an invite code.
-- Schema changes are Alembic migrations.
+- **Python, the official MCP SDK and SQLAlchemy.** The tools are thin wrappers; the
+  logic lives in plain service functions that are tested directly.
+- **Garmin access** goes through the unofficial
+  [`garminconnect`](https://github.com/cyberjunky/python-garminconnect) library, since
+  Garmin's official APIs are only open to business partners. Passwords are sent to
+  Garmin once and never stored. The login tokens are encrypted (Fernet) with a key kept
+  outside the database, and renewed tokens are saved under a per-user lock so two calls
+  can't both use up the same refresh token.
+- **Metrics are worked out at sync time.** Laps that belong to the same workout step are
+  merged, so a 6 x 800 m session reads as six reps rather than a list of auto-laps.
+  Heart rate is time-weighted, and heart rate drift (second half against first half) is
+  worked out for each run.
+- **Two ways to run it.** Locally over stdio with a SQLite file on your own machine, or
+  hosted over HTTP for a few people with Postgres.
+- **The hosted version is its own OAuth 2.1 server.** Clients register themselves, log
+  in with PKCE, and get one-hour access tokens and 30-day refresh tokens that rotate on
+  use. Tokens are stored as hashes. The login page is a Garmin login, so your identity
+  is your Garmin account; new accounts need an invite code. An admin page lists users,
+  changes the invite code and removes people along with all their data.
+- **Every query is scoped to the calling user** through one wrapper class, so a user
+  can't read another user's rows. The tests run everything with two users.
+- **Dates follow the athlete's time zone** (from their Garmin profile), so an evening
+  run lands on the right day even though the server runs in UTC.
+- **Schema changes are Alembic migrations**, and a test fails if the models and the
+  migrations ever disagree.
+- **About 200 tests**, including the full OAuth flow over real HTTP. The whole suite can
+  also run against Postgres.
 
-## Run it on your own computer (Claude Desktop)
+## Running it
 
-Needs Python 3.12+ and [uv](https://docs.astral.sh/uv/).
+See [SELF_HOSTING.md](SELF_HOSTING.md) to run it on your own computer (one person,
+stdio, SQLite).
 
-```sh
-git clone https://github.com/JaidenDsouza/GarminMCP.git
-cd GarminMCP
-uv sync
-```
+## Limitations
 
-1. **Make an encryption key.** Run `uv run garmin-mcp-login`. With no key set it prints
-   a new one. Keep it somewhere safe (a password manager); don't commit it.
-2. **Create the database:**
-   ```sh
-   uv run garmin-mcp-migrate
-   ```
-3. **Log in to Garmin** (your password goes to Garmin only; MFA is supported):
-   ```sh
-   GARMIN_MCP_TOKEN_KEY=<your key> uv run garmin-mcp-login
-   ```
-4. **Add it to Claude Desktop.** In `~/Library/Application Support/Claude/claude_desktop_config.json`
-   (macOS):
-   ```json
-   {
-     "mcpServers": {
-       "garmin": {
-         "command": "/full/path/to/GarminMCP/.venv/bin/garmin-mcp",
-         "env": { "GARMIN_MCP_TOKEN_KEY": "<your key>" }
-       }
-     }
-   }
-   ```
-   Restart Claude Desktop and ask it about your recent runs.
-
-**After every update** (`git pull`), run:
-
-```sh
-uv sync
-uv run garmin-mcp-migrate
-```
-
-The server never changes the database structure by itself. If you skip this after an
-update that added a column, the server fails when it first uses that column.
-
-Your data lives in `~/.garmin_mcp/garmin_mcp.db` (change the folder with
-`GARMIN_MCP_HOME`). There are no automatic backups: copy that file if you want one.
-
-## Host it (several people, Claude connector)
-
-Built for Railway, but any host that runs a Python web service with Postgres works.
-
-| Variable | Value |
-|---|---|
-| `GARMIN_MCP_TRANSPORT` | `http` |
-| `GARMIN_MCP_HOST` | `::` (IPv6 and IPv4; Railway's health check uses IPv6) |
-| `GARMIN_MCP_PUBLIC_URL` | the public https address, e.g. `https://garmin.example.com` |
-| `GARMIN_MCP_TOKEN_KEY` | a new key, only on the server |
-| `GARMIN_MCP_ADMIN_PROFILE_ID` | your Garmin profile id (gives you `/admin`) |
-| `GARMIN_MCP_INVITE_CODE` | the first invite code (change it later on `/admin`) |
-| `GARMIN_MCP_TRUST_PROXY` | `true` behind Railway's proxy (rate limits use `X-Real-IP`) |
-| `DATABASE_URL` | set by Railway's Postgres (or use `GARMIN_MCP_DB_URL`) |
-| `PORT` | set by Railway |
-
-- **Pre-deploy command:** `python -m garmin_mcp.shared.migrate` (runs before each
-  deploy; a failed migration stops the deploy and the old version keeps running).
-- **Start command:** `python -m garmin_mcp`
-- **Health check:** `/health`
-- **One replica.** The per-user Garmin lock and the login rate limit live in memory.
-
-Then in Claude: Settings → Connectors → add a custom connector with the URL
-`<public url>/mcp`, and log in on the page that opens. Manage people and the invite
-code at `<public url>/admin`.
-
-**Moving a local database to the hosted one** (once, while Claude Desktop is quit):
-
-```sh
-uv run garmin-mcp-migrate                    # local database up to date
-uv run garmin-mcp-copy-db --target "<DATABASE_PUBLIC_URL>" --rename "Your Name"
-```
-
-Garmin logins are not copied: log in again on the hosted server, so each login has
-one owner. Turn the database's public access off again afterwards.
-
-**Known risk:** no backups are configured. Garmin data can be synced again, but
-notes, plans and the links between runs and workouts would be lost with the database.
+- The Garmin library is unofficial, so Garmin can change or block it without notice.
+- It's built for running. Other activity types aren't synced.
 
 ## Development
 
 ```sh
-uv run pytest                                   # SQLite
+uv sync
+uv run pytest
+```
+
+To run the same tests against Postgres:
+
+```sh
 docker run -d --rm -e POSTGRES_PASSWORD=test -e POSTGRES_USER=test -e POSTGRES_DB=test \
   -p 127.0.0.1:55432:5432 postgres:17
 GARMIN_MCP_TEST_POSTGRES_URL=postgresql+psycopg://test:test@127.0.0.1:55432/test uv run pytest
 ```
 
-With `GARMIN_MCP_TEST_POSTGRES_URL` set, every test database becomes its own Postgres
-database.
-
-**Changing a table:** edit `src/garmin_mcp/shared/db.py`, then draft the migration and
-review it before committing:
+To change a table, edit `src/garmin_mcp/shared/db.py`, then draft a migration and read
+it before committing:
 
 ```sh
 uv run garmin-mcp-migrate --new "Add a column for ..."
 ```
-
-A test fails if `db.py` and the migrations ever disagree.
