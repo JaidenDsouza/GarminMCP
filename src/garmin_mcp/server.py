@@ -17,7 +17,7 @@ from .auth.provider import SCOPE, GarminOAuthProvider
 from .adherence import tools as adherence_tools
 from .notes import tools as note_tools
 from .workouts import tools as workout_tools
-from .shared.call_log import log_tool_calls
+from .shared.call_log import tool_call_logger
 from .shared.config import Settings, load_settings
 from .shared.db import make_engine, session_factory as open_db
 from .shared.users import require_auth
@@ -63,7 +63,9 @@ def build_server(settings: Settings | None = None) -> MCPServer:
         }
     require_auth(settings.auth_enabled)
 
-    server = MCPServer(name="garmin-mcp", instructions=INSTRUCTIONS, middleware=[log_tool_calls], **auth_kwargs)
+    # Hosted: log tool names only, since arguments can hold other people's notes.
+    logger = tool_call_logger(include_arguments=not settings.auth_enabled)
+    server = MCPServer(name="garmin-mcp", instructions=INSTRUCTIONS, middleware=[logger], **auth_kwargs)
     activity_tools.register(server, settings, session_factory)
     workout_tools.register(server, settings, session_factory)
     note_tools.register(server, settings, session_factory)

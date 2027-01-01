@@ -362,3 +362,21 @@ def test_pages_name_no_particular_assistant_and_lock_down_the_browser(site):
             csp = r.headers["content-security-policy"]
             assert "default-src 'none'" in csp and "frame-ancestors 'none'" in csp
             assert r.headers["x-frame-options"] == "DENY"
+
+
+def call_tool(base, access_token, name, arguments):
+    async def go():
+        http = httpx2.AsyncClient(headers={"Authorization": f"Bearer {access_token}"})
+        async with Client(streamable_http_client(f"{base}/mcp", http_client=http)) as client:
+            return await client.call_tool(name, arguments)
+
+    return asyncio.run(go())
+
+
+def test_hosted_server_logs_tool_names_but_not_what_people_wrote(site, caplog):
+    base, _ = site
+    _, tokens = connect(base, "me@example.com", "pw-me")
+    with caplog.at_level("INFO", logger="garmin_mcp.calls"):
+        call_tool(base, tokens["access_token"], "save_note", {"type": "injury", "text": "sore left calf"})
+    assert "tools/call save_note" in caplog.text
+    assert "sore left calf" not in caplog.text

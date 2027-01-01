@@ -89,3 +89,20 @@ def test_tools_work_over_http(http_url):
     assert not run.is_error
     data = run.structured_content or json.loads(run.content[0].text)
     assert data["session"]["name"] == "3x1.5k"
+
+
+def test_local_server_logs_tool_arguments_for_debugging(tmp_path, monkeypatch, caplog):
+    import asyncio
+
+    from mcp import Client
+
+    monkeypatch.setenv("GARMIN_MCP_HOME", str(tmp_path))
+    server = build_test_server()
+
+    async def go():
+        async with Client(server) as client:
+            await client.call_tool("save_note", {"type": "goal", "text": "sub-90 half"})
+
+    with caplog.at_level("INFO", logger="garmin_mcp.calls"):
+        asyncio.run(go())
+    assert "tools/call save_note" in caplog.text and "sub-90 half" in caplog.text
